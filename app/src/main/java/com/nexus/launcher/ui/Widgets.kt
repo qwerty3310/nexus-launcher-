@@ -155,7 +155,8 @@ internal fun loadWidgetOptions(context: Context): List<WidgetOption> {
             val pkg = info.provider.packageName
             val label = info.loadLabel(pm)?.toString()?.takeIf { it.isNotBlank() } ?: info.provider.shortClassName
             val appLabel = try {
-                info.providerInfo.applicationInfo.loadLabel(pm).toString()
+                @Suppress("DEPRECATION")
+                pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
             } catch (_: Exception) {
                 pkg
             }
