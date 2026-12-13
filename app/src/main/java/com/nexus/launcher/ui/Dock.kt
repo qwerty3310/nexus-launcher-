@@ -3,6 +3,7 @@ package com.nexus.launcher.ui
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -74,6 +75,7 @@ internal fun DockBar(
     highlightSlot: Int?,
     hiddenKey: String?,
     onOpenDrawer: () -> Unit,
+    onEmptySlot: () -> Unit,
     onTapApp: (LauncherApp) -> Unit,
     onTapFolder: (FavFolder) -> Unit,
     onMenuApp: (LauncherApp) -> Unit,
@@ -113,7 +115,8 @@ internal fun DockBar(
             ) {
                 when (entry) {
                     null -> Box(
-                        Modifier.size(44.dp).clip(RoundedCornerShape(15.dp)).background(Color.White.copy(alpha = 0.06f)),
+                        Modifier.size(44.dp).clip(RoundedCornerShape(15.dp)).background(Color.White.copy(alpha = 0.06f))
+                            .clickable(onClick = onEmptySlot),
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Rounded.Add, null, tint = MutedText.copy(alpha = 0.55f)) }
 

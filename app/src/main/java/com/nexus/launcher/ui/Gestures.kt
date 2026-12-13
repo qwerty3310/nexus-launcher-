@@ -41,6 +41,7 @@ internal fun Modifier.pressAndDrag(
     onDrag: (Offset) -> Unit = {},
     onDragEnd: (Offset) -> Unit = {},
     onDragCancel: () -> Unit = {},
+    blocked: () -> Boolean = { false },
 ): Modifier {
     val haptic = LocalHapticFeedback.current
     var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -51,6 +52,7 @@ internal fun Modifier.pressAndDrag(
     val currentDrag by rememberUpdatedState(onDrag)
     val currentEnd by rememberUpdatedState(onDragEnd)
     val currentCancel by rememberUpdatedState(onDragCancel)
+    val currentBlocked by rememberUpdatedState(blocked)
     return this
         .onGloballyPositioned { coords = it }
         .pointerInput(key) {
@@ -60,6 +62,8 @@ internal fun Modifier.pressAndDrag(
             }
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
+                // A touch that lands on a list that is still scrolling only stops it: no tap, no long press.
+                if (currentBlocked()) return@awaitEachGesture
                 val slop = viewConfiguration.touchSlop
                 var outcome = 0 // 0 = long press, 1 = tap, 2 = cancelled (moved / consumed by a parent)
                 withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
@@ -130,6 +134,7 @@ internal fun Modifier.horizontalPageSwipe(
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             val slop = viewConfiguration.touchSlop
             val threshold = 56.dp.toPx()
+            val timeoutMs = viewConfiguration.longPressTimeoutMillis
             var totalX = 0f
             var totalY = 0f
             var horizontal = false
@@ -145,7 +150,9 @@ internal fun Modifier.horizontalPageSwipe(
                     totalX += delta.x
                     totalY += delta.y
                     if (!horizontal) {
-                        if (abs(totalY) > slop && abs(totalY) >= abs(totalX)) {
+                        if (change.uptimeMillis - down.uptimeMillis > timeoutMs) {
+                            running = false
+                        } else if (abs(totalY) > slop && abs(totalY) >= abs(totalX)) {
                             running = false
                         } else if (abs(totalX) > slop * 1.5f && abs(totalX) > abs(totalY) * 1.5f) {
                             horizontal = true
@@ -173,6 +180,7 @@ internal fun Modifier.swipeUp(onSwipeUp: () -> Unit): Modifier {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             val slop = viewConfiguration.touchSlop
             val threshold = 28.dp.toPx()
+            val timeoutMs = viewConfiguration.longPressTimeoutMillis
             var totalX = 0f
             var totalY = 0f
             var vertical = false
@@ -188,7 +196,9 @@ internal fun Modifier.swipeUp(onSwipeUp: () -> Unit): Modifier {
                     totalX += delta.x
                     totalY += delta.y
                     if (!vertical) {
-                        if (abs(totalX) > slop && abs(totalX) > abs(totalY)) {
+                        if (change.uptimeMillis - down.uptimeMillis > timeoutMs) {
+                            running = false
+                        } else if (abs(totalX) > slop && abs(totalX) > abs(totalY)) {
                             running = false
                         } else if (totalY > slop) {
                             running = false
@@ -226,6 +236,7 @@ internal fun Modifier.pullDownToClose(
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             val slop = viewConfiguration.touchSlop
+            val timeoutMs = viewConfiguration.longPressTimeoutMillis
             val tracker = VelocityTracker()
             tracker.addPosition(down.uptimeMillis, down.position)
             var totalX = 0f
@@ -247,7 +258,9 @@ internal fun Modifier.pullDownToClose(
                     totalY += delta.y
                     tracker.addPosition(change.uptimeMillis, change.position)
                     if (!engaged) {
-                        if (totalY < -slop || (abs(totalX) > slop * 2f && abs(totalX) > abs(totalY))) {
+                        if (change.uptimeMillis - down.uptimeMillis > timeoutMs) {
+                            running = false
+                        } else if (totalY < -slop || (abs(totalX) > slop * 2f && abs(totalX) > abs(totalY))) {
                             running = false
                         } else if (totalY > slop && totalY > abs(totalX)) {
                             engaged = true

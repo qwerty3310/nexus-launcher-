@@ -881,6 +881,11 @@ fun NexusLauncherApp(activity: MainActivity) {
                         drawerOpen = true
                         drawerMode = DrawerMode.FAVORITES
                     },
+                    onEmptySlot = {
+                        drawerMode = DrawerMode.ALL_APPS
+                        drawerOpen = true
+                        notice = "Перетащите значок на Dock или зажмите его и выберите «Добавить в Избранное»"
+                    },
                     onTapApp = { launchApp(it) },
                     onTapFolder = { openFolderId = it.id },
                     onMenuApp = { menuTarget = it },

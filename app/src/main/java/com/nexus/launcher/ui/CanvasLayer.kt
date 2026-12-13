@@ -212,6 +212,8 @@ internal fun CanvasLayer(
 
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    // A touch that stops a moving canvas must not launch, pick up or open anything.
+                    val wasMoving = camera.isMoving
                     camera.stop()
                     val slop = viewConfiguration.touchSlop
                     val longTimeout = viewConfiguration.longPressTimeoutMillis
@@ -226,7 +228,7 @@ internal fun CanvasLayer(
                     var finished = false
 
                     while (!finished) {
-                        val event: PointerEvent? = if (phase == 0) {
+                        val event: PointerEvent? = if (phase == 0 && !wasMoving) {
                             val remaining = longTimeout - (SystemClock.uptimeMillis() - down.uptimeMillis)
                             withTimeoutOrNull(remaining.coerceAtLeast(1L)) { awaitPointerEvent() }
                         } else {
@@ -285,7 +287,9 @@ internal fun CanvasLayer(
                                 if (allUp) {
                                     change.consume()
                                     if (curSelected != null) cbSelect(null)
-                                    if (hit is CanvasHit.Icon) {
+                                    if (wasMoving) {
+                                        // it only stopped the movement
+                                    } else if (hit is CanvasHit.Icon) {
                                         cbLaunch(hit.app)
                                     } else {
                                         val upTime = change.uptimeMillis

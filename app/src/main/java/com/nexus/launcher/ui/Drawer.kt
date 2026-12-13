@@ -326,6 +326,7 @@ internal fun AppDrawer(
                                 key = app.packageName,
                                 label = app.label,
                                 dimmed = (dragPayload as? DragApp)?.app?.packageName == app.packageName,
+                                scrolling = { allState.isScrollInProgress },
                                 onTap = { onLaunch(app) },
                                 onMenu = { onAppMenu(app) },
                                 onDragStart = { onDragStart(DragApp(app, DragSource.PANEL_ALL), it) },
@@ -438,6 +439,7 @@ private fun FavoritesPage(
                             key = entry.key,
                             label = app.label,
                             dimmed = (dragPayload as? DragApp)?.app?.packageName == app.packageName,
+                            scrolling = { state.isScrollInProgress },
                             onTap = { onLaunch(app) },
                             onMenu = { onAppMenu(app) },
                             onDragStart = { onDragStart(DragApp(app, DragSource.PANEL_FAVORITES), it) },
@@ -454,6 +456,7 @@ private fun FavoritesPage(
                     key = entry.key,
                     label = entry.name,
                     dimmed = (dragPayload as? DragFolder)?.folder?.id == entry.id,
+                    scrolling = { state.isScrollInProgress },
                     onTap = { onOpenFolder(entry) },
                     onMenu = { onFolderMenu(entry) },
                     onDragStart = { onDragStart(DragFolder(entry, DragSource.PANEL_FAVORITES), it) },
@@ -473,6 +476,7 @@ private fun TileFrame(
     key: Any,
     label: String,
     dimmed: Boolean,
+    scrolling: () -> Boolean,
     onTap: () -> Unit,
     onMenu: () -> Unit,
     onDragStart: (Offset) -> Unit,
@@ -494,6 +498,7 @@ private fun TileFrame(
             .clip(RoundedCornerShape(18.dp))
             .pressAndDrag(
                 key = key,
+                blocked = scrolling,
                 onTap = onTap,
                 onLongPress = { picked = true },
                 onLongPressRelease = {

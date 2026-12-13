@@ -26,6 +26,9 @@ internal class CameraController(private val scope: CoroutineScope) {
     var zoom by mutableFloatStateOf(1f)
     private var job: Job? = null
 
+    /** True while an animation or inertia is running. */
+    val isMoving: Boolean get() = job?.isActive == true
+
     fun stop() {
         job?.cancel()
         job = null
