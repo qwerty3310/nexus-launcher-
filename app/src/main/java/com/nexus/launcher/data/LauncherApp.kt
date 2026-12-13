@@ -21,7 +21,7 @@ data class LauncherApp(
     val isSystem: Boolean,
 ) 
 
-fun loadLauncherApps(context: Context): List<LauncherApp> {
+fun loadLauncherApps(context: Context, previous: Map<String, LauncherApp> = emptyMap()): List<LauncherApp> {
     val pm = context.packageManager
     val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
     val activities = try {
@@ -38,6 +38,8 @@ fun loadLauncherApps(context: Context): List<LauncherApp> {
             try {
                 val appInfo = activity.applicationInfo
                 val packageInfo = pm.getPackageInfo(packageName, 0)
+                val cached = previous[packageName]
+                if (cached != null && cached.lastUpdateTime == packageInfo.lastUpdateTime) return@mapNotNull cached
                 val icon = resolve.loadIcon(pm).toImageBitmap()
                 val apkFiles = buildList {
                     appInfo.publicSourceDir?.let { add(it) }
@@ -63,9 +65,9 @@ fun loadLauncherApps(context: Context): List<LauncherApp> {
         .sortedBy { it.label.lowercase() }
 }
 
-private fun Drawable.toImageBitmap(): ImageBitmap {
-    val width = intrinsicWidth.coerceIn(1, 192)
-    val height = intrinsicHeight.coerceIn(1, 192)
+fun Drawable.toImageBitmap(maxSize: Int = 192): ImageBitmap {
+    val width = intrinsicWidth.coerceIn(1, maxSize)
+    val height = intrinsicHeight.coerceIn(1, maxSize)
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     setBounds(0, 0, canvas.width, canvas.height)

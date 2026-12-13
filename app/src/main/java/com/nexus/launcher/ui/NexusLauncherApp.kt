@@ -1,332 +1,221 @@
 package com.nexus.launcher.ui
 
 import android.app.Activity
-import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
+import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.nexus.launcher.MainActivity
 import com.nexus.launcher.data.CanvasPlacement
+import com.nexus.launcher.data.FavApp
+import com.nexus.launcher.data.FavEntry
+import com.nexus.launcher.data.FavFolder
 import com.nexus.launcher.data.GraphicsMode
 import com.nexus.launcher.data.LauncherApp
 import com.nexus.launcher.data.LauncherSettings
 import com.nexus.launcher.data.LauncherStore
+import com.nexus.launcher.data.UsageInfo
 import com.nexus.launcher.data.WidgetPlacement
-import com.nexus.launcher.data.formatBytes
+import com.nexus.launcher.data.hasUsageAccess
+import com.nexus.launcher.data.importWallpaper
 import com.nexus.launcher.data.loadLauncherApps
+import com.nexus.launcher.data.loadUsage
+import com.nexus.launcher.data.loadWallpaperBitmap
+import com.nexus.launcher.data.normalizeFavorites
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.Locale
+import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
-private enum class DrawerMode { FAVORITES, ALL_APPS }
-private enum class SortMode(val title: String) {
-    NAME("По имени"), APK_SIZE("По размеру APK"), INSTALL_DATE("По дате установки"), UPDATE_DATE("По дате обновления")
-}
-private data class CameraState(val x: Float = 0f, val y: Float = 0f, val zoom: Float = 1f)
+private const val REQUEST_CONFIGURE_WIDGET = 0x4E58
+private const val NO_WIDGET = -1
 
 @Composable
 fun NexusLauncherApp(activity: MainActivity) {
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current.density
+    val lifecycleOwner = LocalLifecycleOwner.current
     val store = remember { LauncherStore(activity) }
-    var apps by remember { mutableStateOf(loadLauncherApps(activity)) }
-    var favorites by remember { mutableStateOf(store.loadFavorites() ?: emptyList()) }
+
+    var apps by remember { mutableStateOf<List<LauncherApp>>(emptyList()) }
+    var appsLoaded by remember { mutableStateOf(false) }
+    var favorites by remember { mutableStateOf(store.loadFavorites()) }
     var placements by remember { mutableStateOf(store.loadPlacements()) }
     var widgets by remember { mutableStateOf(store.loadWidgets()) }
     var settings by remember { mutableStateOf(store.loadSettings()) }
-    val widgetHost = remember { AppWidgetHost(activity, 0x4E58) }
-    val widgetManager = remember { AppWidgetManager.getInstance(activity) }
-    var pendingWidgetId by remember { mutableStateOf(AppWidgetManager.INVALID_APPWIDGET_ID) }
+    var wallpaper by remember { mutableStateOf<ImageBitmap?>(null) }
+    var wallpaperVersion by remember { mutableIntStateOf(store.loadWallpaperVersion()) }
+    var usage by remember { mutableStateOf<Map<String, UsageInfo>>(emptyMap()) }
+    var usageAccess by remember { mutableStateOf(hasUsageAccess(activity)) }
+    var usageHint by remember { mutableStateOf(false) }
+    var pendingSort by remember { mutableStateOf<SortMode?>(null) }
 
-    fun saveWidget(id: Int) {
-        val index = widgets.size
-        val next = widgets + WidgetPlacement(
-            appWidgetId = id,
-            x = ((index % 2) - 0.5f) * 190f,
-            y = ((index / 2) - 0.5f) * 170f,
-        )
+    val camera = remember { CameraController(scope) }
+    val light = remember { LightState() }
+    val drag = remember { DragState() }
+    val backdropLayer = rememberGraphicsLayer()
+    val widgetHost = remember { NexusWidgetHost(activity, 0x4E58) }
+    val widgetManager = remember { AppWidgetManager.getInstance(activity) }
+
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
+    var drawerOpen by remember { mutableStateOf(false) }
+    var drawerMode by remember { mutableStateOf(DrawerMode.FAVORITES) }
+    var searchText by remember { mutableStateOf("") }
+    var sortMode by remember { mutableStateOf(SortMode.NAME) }
+    var descending by remember { mutableStateOf(false) }
+    var menuTarget by remember { mutableStateOf<LauncherApp?>(null) }
+    var folderMenu by remember { mutableStateOf<FavFolder?>(null) }
+    var openFolderId by remember { mutableStateOf<String?>(null) }
+    var folderEditor by remember { mutableStateOf<FolderEditorState?>(null) }
+    var folderChooserFor by remember { mutableStateOf<String?>(null) }
+    var editSheetOpen by remember { mutableStateOf(false) }
+    var editAnchor by remember { mutableStateOf(Offset.Zero) }
+    var settingsOpen by remember { mutableStateOf(false) }
+    var widgetPickerOpen by remember { mutableStateOf(false) }
+    var widgetsLoading by remember { mutableStateOf(false) }
+    var widgetOptions by remember { mutableStateOf<List<WidgetOption>>(emptyList()) }
+    var wallpaperSheetOpen by remember { mutableStateOf(false) }
+    var appPickerOpen by remember { mutableStateOf(false) }
+    var selectedWidgetId by remember { mutableStateOf<Int?>(null) }
+    var pendingWidgetId by remember { mutableIntStateOf(NO_WIDGET) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var dockBounds by remember { mutableStateOf(Rect.Zero) }
+    var trashBounds by remember { mutableStateOf(Rect.Zero) }
+    val dockSlotBounds = remember { mutableStateMapOf<Int, Rect>() }
+
+    val latestSettings by rememberUpdatedState(settings)
+    val appByPackage = remember(apps) { apps.associateBy { it.packageName } }
+
+    // ---- Apps -------------------------------------------------------------------------------------
+
+    fun installedSet(): Set<String> = apps.mapTo(HashSet()) { it.packageName }
+
+    fun commitFavorites(next: List<FavEntry>) {
+        val cleaned = if (appsLoaded) normalizeFavorites(next, installedSet()) else next
+        favorites = cleaned
+        store.saveFavorites(cleaned)
+    }
+
+    fun commitPlacements(next: List<CanvasPlacement>) {
+        placements = next
+        store.savePlacements(next)
+    }
+
+    fun commitWidgets(next: List<WidgetPlacement>) {
         widgets = next
         store.saveWidgets(next)
     }
 
-    val widgetConfigLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val id = pendingWidgetId
-        if (result.resultCode == Activity.RESULT_OK && id != AppWidgetManager.INVALID_APPWIDGET_ID) {
-            saveWidget(id)
-        } else if (id != AppWidgetManager.INVALID_APPWIDGET_ID) {
-            widgetHost.deleteAppWidgetId(id)
+    fun applyInstalledApps(fresh: List<LauncherApp>) {
+        apps = fresh
+        appsLoaded = true
+        val installed = fresh.mapTo(HashSet()) { it.packageName }
+        val known = store.loadKnownPackages()
+        var next: List<FavEntry> = favorites
+        if (known != null) {
+            // Apps installed after the last start go to the Dock / Favorites automatically.
+            val added = fresh.map { it.packageName }.filter { it !in known }
+            if (added.isNotEmpty()) next = next + added.map { FavApp(it) }
         }
-        pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+        // First start: Dock and Favorites stay empty, we only remember what already exists.
+        store.saveKnownPackages(installed)
+        val cleaned = normalizeFavorites(next, installed)
+        favorites = cleaned
+        store.saveFavorites(cleaned)
+        val keptPlacements = placements.filter { it.packageName in installed }
+        if (keptPlacements.size != placements.size) commitPlacements(keptPlacements)
     }
-    val widgetPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val id = result.data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pendingWidgetId)
-            ?: pendingWidgetId
-        if (result.resultCode == Activity.RESULT_OK && id != AppWidgetManager.INVALID_APPWIDGET_ID) {
-            pendingWidgetId = id
-            val provider = widgetManager.getAppWidgetInfo(id)
-            if (provider?.configure != null) {
-                val configureIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE).apply {
-                    component = provider.configure
-                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
-                }
-                widgetConfigLauncher.launch(configureIntent)
-            } else {
-                saveWidget(id)
-                pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
-            }
-        } else {
-            if (pendingWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) widgetHost.deleteAppWidgetId(pendingWidgetId)
-            pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
-        }
-    }
-    var camera by remember { mutableStateOf(CameraState()) }
-    var drawerOpen by remember { mutableStateOf(false) }
-    var drawerMode by remember { mutableStateOf(DrawerMode.FAVORITES) }
-    var editSheetOpen by remember { mutableStateOf(false) }
-    var settingsOpen by remember { mutableStateOf(false) }
-    var selectedApp by remember { mutableStateOf<LauncherApp?>(null) }
-    var searchText by remember { mutableStateOf("") }
-    var sortMode by remember { mutableStateOf(SortMode.NAME) }
-    var descending by remember { mutableStateOf(false) }
-    var notice by remember { mutableStateOf<String?>(null) }
-    val latestCamera by rememberUpdatedState(camera)
-    val latestSettings by rememberUpdatedState(settings)
-    val latestPlacements by rememberUpdatedState(placements)
-    var dockBounds by remember { mutableStateOf(Rect.Zero) }
-    var trashBounds by remember { mutableStateOf(Rect.Zero) }
-    var draggingApp by remember { mutableStateOf<LauncherApp?>(null) }
 
     fun refreshApps() {
-        val fresh = loadLauncherApps(activity)
-        apps = fresh
-        val existing = fresh.map { it.packageName }.toSet()
-        val old = store.loadFavorites()
-        val next = if (old == null) {
-            fresh.map { it.packageName }
-        } else {
-            old.filter { it in existing } + fresh.map { it.packageName }.filter { it !in old }
-        }
-        favorites = next.distinct()
-        store.saveFavorites(favorites)
-        placements = latestPlacements.filter { it.packageName in existing }
-        store.savePlacements(placements)
-    }
-
-    LaunchedEffect(Unit) {
-        val current = loadLauncherApps(activity)
-        apps = current
-        val stored = store.loadFavorites()
-        val currentPackages = current.map { it.packageName }.toSet()
-        favorites = if (stored == null) current.map { it.packageName } else {
-            stored.filter { it in currentPackages } + current.map { it.packageName }.filter { it !in stored }
-        }.distinct()
-        store.saveFavorites(favorites)
-        placements = store.loadPlacements().filter { it.packageName in currentPackages }
-        settings = store.loadSettings()
-        if (settings.keepLastPosition) {
-            val pos = store.loadCamera()
-            camera = CameraState(pos.first, pos.second, 1f)
+        scope.launch {
+            val previous = apps.associateBy { it.packageName }
+            val fresh = withContext(Dispatchers.Default) { loadLauncherApps(activity, previous) }
+            applyInstalledApps(fresh)
         }
     }
 
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, settings.keepLastPosition) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                refreshApps()
-                if (!latestSettings.keepLastPosition) camera = CameraState()
-            } else if (event == Lifecycle.Event.ON_PAUSE && latestSettings.keepLastPosition) {
-                store.saveCamera(latestCamera.x, latestCamera.y)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-    DisposableEffect(lifecycleOwner, widgetHost) {
-        var listening = false
-        fun startListeningSafely() {
-            if (!listening) {
-                runCatching { widgetHost.startListening() }
-                listening = true
-            }
-        }
-        fun stopListeningSafely() {
-            if (listening) {
-                runCatching { widgetHost.stopListening() }
-                listening = false
-            }
-        }
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START -> startListeningSafely()
-                Lifecycle.Event.ON_STOP -> stopListeningSafely()
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        startListeningSafely()
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            stopListeningSafely()
-        }
-    }
-
-    fun launch(app: LauncherApp) {
+    fun launchApp(app: LauncherApp) {
         val intent = activity.packageManager.getLaunchIntentForPackage(app.packageName)
-        if (intent != null) {
-            runCatching { activity.startActivity(intent) }
-                .onFailure { notice = "Не удалось открыть приложение" }
+        if (intent == null) {
+            notice = "Не удалось открыть приложение"
+            return
         }
-    }
-
-    fun saveFavorites(next: List<String>) {
-        favorites = next.distinct()
-        store.saveFavorites(favorites)
-    }
-
-    fun placeOnCanvas(app: LauncherApp) {
-        if (placements.none { it.packageName == app.packageName }) {
-            val count = placements.size
-            val x = ((count % 4) - 1.5f) * 112f
-            val y = ((count / 4) - 1f) * 130f
-            placements = placements + CanvasPlacement(app.packageName, x, y)
-            store.savePlacements(placements)
-        }
-        selectedApp = null
-        notice = "Ярлык добавлен на рабочий стол"
+        runCatching { activity.startActivity(intent) }.onFailure { notice = "Не удалось открыть приложение" }
+        drawerOpen = false
+        openFolderId = null
     }
 
     fun openAppInfo(app: LauncherApp) {
-        selectedApp = null
         runCatching {
             activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}")))
         }.onFailure { notice = "Не удалось открыть сведения о приложении" }
     }
 
     fun uninstall(app: LauncherApp) {
-        selectedApp = null
         runCatching {
             activity.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.packageName}")))
         }.onFailure { notice = "Удаление недоступно для этого приложения" }
     }
 
     fun shareApk(app: LauncherApp) {
-        selectedApp = null
         runCatching {
             val info = activity.packageManager.getApplicationInfo(app.packageName, 0)
             val source = File(info.publicSourceDir)
             val folder = File(activity.cacheDir, "shared_apks").apply { mkdirs() }
             val output = File(folder, "${app.packageName.replace('.', '_')}.apk")
             source.copyTo(output, overwrite = true)
-            val uri = androidx.core.content.FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", output)
+            val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", output)
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = "application/vnd.android.package-archive"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                clipData = android.content.ClipData.newUri(activity.contentResolver, app.label, uri)
+                clipData = ClipData.newUri(activity.contentResolver, app.label, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             activity.startActivity(Intent.createChooser(send, "Поделиться приложением"))
@@ -335,685 +224,945 @@ fun NexusLauncherApp(activity: MainActivity) {
         }
     }
 
-    fun requestWidget() {
+    // ---- Favorites / Dock / folders ---------------------------------------------------------------
+
+    fun removePkg(list: List<FavEntry>, pkg: String): List<FavEntry> = list.map { entry ->
+        when (entry) {
+            is FavApp -> entry
+            is FavFolder -> entry.copy(packages = entry.packages.filter { it != pkg })
+        }
+    }.filterNot { it is FavApp && it.packageName == pkg }
+
+    fun inFavorites(pkg: String): Boolean = favorites.any {
+        (it is FavApp && it.packageName == pkg) || (it is FavFolder && pkg in it.packages)
+    }
+
+    fun pinToDock(pkg: String, index: Int? = null) {
+        val without = removePkg(favorites, pkg)
+        val target = (index ?: if (without.size < DOCK_SIZE) without.size else DOCK_SIZE - 1).coerceIn(0, without.size)
+        commitFavorites(without.toMutableList().apply { add(target, FavApp(pkg)) })
+    }
+
+    fun addToFavorites(pkg: String) {
+        if (!inFavorites(pkg)) commitFavorites(favorites + FavApp(pkg))
+    }
+
+    fun removeFromFavorites(pkg: String) = commitFavorites(removePkg(favorites, pkg))
+
+    fun moveEntry(key: String, index: Int) {
+        val entry = favorites.firstOrNull { it.key == key } ?: return
+        val without = favorites.filterNot { it.key == key }
+        commitFavorites(without.toMutableList().apply { add(index.coerceIn(0, size), entry) })
+    }
+
+    fun createFolder(name: String, pkgs: List<String>) {
+        if (pkgs.size < 2) {
+            notice = "В папке должно быть минимум два приложения"
+            return
+        }
+        val firstIndex = favorites.indexOfFirst { it is FavApp && it.packageName in pkgs }
+        var base: List<FavEntry> = favorites
+        for (pkg in pkgs) base = removePkg(base, pkg)
+        val baseKeys = base.map { it.key }.toSet()
+        val position = if (firstIndex >= 0) favorites.take(firstIndex).count { it.key in baseKeys } else base.size
+        val folder = FavFolder(UUID.randomUUID().toString().take(8), name.ifBlank { "Папка" }, pkgs)
+        commitFavorites(base.toMutableList().apply { add(position.coerceIn(0, size), folder) })
+    }
+
+    fun updateFolder(id: String, name: String, pkgs: List<String>) {
+        val old = (favorites.firstOrNull { it is FavFolder && it.id == id } as? FavFolder)?.packages ?: emptyList()
+        val removed = old.filter { it !in pkgs }
+        var base: List<FavEntry> = favorites
+        for (pkg in pkgs) if (pkg !in old) base = removePkg(base, pkg)
+        base = base.map { entry ->
+            if (entry is FavFolder && entry.id == id) entry.copy(name = name.ifBlank { "Папка" }, packages = pkgs) else entry
+        }
+        val folderIndex = base.indexOfFirst { it is FavFolder && it.id == id }
+        commitFavorites(
+            base.toMutableList().apply {
+                addAll(if (folderIndex >= 0) folderIndex + 1 else size, removed.map { FavApp(it) })
+            },
+        )
+    }
+
+    fun addToFolder(folderId: String, pkg: String) {
+        val without = removePkg(favorites, pkg)
+        commitFavorites(
+            without.map { entry ->
+                if (entry is FavFolder && entry.id == folderId) entry.copy(packages = entry.packages + pkg) else entry
+            },
+        )
+    }
+
+    fun removeFromFolder(folderId: String, pkg: String) {
+        val without = removePkg(favorites, pkg)
+        val folderIndex = without.indexOfFirst { it is FavFolder && it.id == folderId }
+        commitFavorites(
+            without.toMutableList().apply { add(if (folderIndex >= 0) folderIndex + 1 else size, FavApp(pkg)) },
+        )
+    }
+
+    fun dissolveFolder(id: String) {
+        commitFavorites(
+            favorites.flatMap { entry ->
+                if (entry is FavFolder && entry.id == id) entry.packages.map { FavApp(it) } else listOf(entry)
+            },
+        )
+    }
+
+    // ---- Canvas -----------------------------------------------------------------------------------
+
+    fun rootToWorld(p: Offset): Offset {
+        val z = camera.zoom
+        return Offset(
+            (p.x - viewport.width / 2f - camera.x) / (density * z),
+            (p.y - viewport.height / 2f - camera.y) / (density * z),
+        )
+    }
+
+    fun viewCenterWorld(): Offset = rootToWorld(Offset(viewport.width / 2f, viewport.height / 2f))
+
+    fun placeOnCanvasAt(pkg: String, world: Offset) {
+        commitPlacements(placements.filter { it.packageName != pkg } + CanvasPlacement(pkg, world.x, world.y))
+    }
+
+    fun removeFromCanvas(pkg: String) = commitPlacements(placements.filter { it.packageName != pkg })
+
+    fun freeSpotNear(center: Offset): Offset {
+        val step = 96f
+        for (ring in 0..14) {
+            for (dx in -ring..ring) {
+                for (dy in -ring..ring) {
+                    if (max(abs(dx), abs(dy)) != ring) continue
+                    val p = Offset(center.x + dx * step, center.y + dy * step)
+                    val freeOfIcons = placements.none { abs(it.x - p.x) < 80f && abs(it.y - p.y) < 90f }
+                    val freeOfWidgets = widgets.none {
+                        abs(it.x - p.x) < it.widthDp / 2f + 50f && abs(it.y - p.y) < it.heightDp / 2f + 55f
+                    }
+                    if (freeOfIcons && freeOfWidgets) return p
+                }
+            }
+        }
+        return center
+    }
+
+    fun arrangeToGrid() {
+        val stepX = 96f
+        val stepY = 104f
+        val taken = HashSet<Pair<Int, Int>>()
+        val ordered = placements.sortedWith(compareBy({ (it.y / stepY).roundToInt() }, { it.x }))
+        val arranged = ordered.map { placement ->
+            val cx = (placement.x / stepX).roundToInt()
+            val cy = (placement.y / stepY).roundToInt()
+            var cell = cx to cy
+            search@ for (ring in 0..60) {
+                for (dx in -ring..ring) {
+                    for (dy in -ring..ring) {
+                        if (max(abs(dx), abs(dy)) != ring) continue
+                        val candidate = (cx + dx) to (cy + dy)
+                        if (candidate !in taken) {
+                            cell = candidate
+                            break@search
+                        }
+                    }
+                }
+            }
+            taken.add(cell)
+            placement.copy(x = cell.first * stepX, y = cell.second * stepY)
+        }
+        commitPlacements(arranged)
+        notice = "Ярлыки выровнены по сетке"
+    }
+
+    fun showOverview() {
+        if (placements.isEmpty() && widgets.isEmpty()) {
+            camera.animateTo(0f, 0f, 1f)
+            return
+        }
+        var minX = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE
+        var minY = Float.MAX_VALUE
+        var maxY = -Float.MAX_VALUE
+        placements.forEach {
+            minX = min(minX, it.x - 45f); maxX = max(maxX, it.x + 45f)
+            minY = min(minY, it.y - 50f); maxY = max(maxY, it.y + 50f)
+        }
+        widgets.forEach {
+            minX = min(minX, it.x - it.widthDp / 2f); maxX = max(maxX, it.x + it.widthDp / 2f)
+            minY = min(minY, it.y - it.heightDp / 2f); maxY = max(maxY, it.y + it.heightDp / 2f)
+        }
+        val boxW = (maxX - minX) * density * 1.2f
+        val boxH = (maxY - minY) * density * 1.2f
+        val z = min(viewport.width / max(boxW, 1f), viewport.height / max(boxH, 1f)).coerceIn(settings.minZoom, 1f)
+        val cx = (minX + maxX) / 2f
+        val cy = (minY + maxY) / 2f
+        camera.animateTo(-cx * density * z, -cy * density * z, z)
+    }
+
+    // ---- Widgets ----------------------------------------------------------------------------------
+
+    fun selectWidget(id: Int?) {
+        val previous = selectedWidgetId
+        if (previous != null && previous != id) {
+            widgets.firstOrNull { it.appWidgetId == previous }?.let {
+                pushWidgetOptions(widgetManager, it.appWidgetId, it.widthDp, it.heightDp)
+            }
+            store.saveWidgets(widgets)
+        }
+        selectedWidgetId = id
+    }
+
+    fun moveWidget(id: Int, dx: Float, dy: Float) {
+        widgets = widgets.map { if (it.appWidgetId == id) it.copy(x = it.x + dx, y = it.y + dy) else it }
+    }
+
+    fun resizeWidget(id: Int, dw: Float, dh: Float) {
+        val current = widgets.firstOrNull { it.appWidgetId == id } ?: return
+        val info = widgetManager.getAppWidgetInfo(id) ?: return
+        val limits = widgetLimits(info, density, current.widthDp to current.heightDp)
+        val newW = (current.widthDp + dw).coerceIn(limits[0], max(limits[0], limits[1]))
+        val newH = (current.heightDp + dh).coerceIn(limits[2], max(limits[2], limits[3]))
+        widgets = widgets.map {
+            if (it.appWidgetId == id) {
+                it.copy(
+                    widthDp = newW,
+                    heightDp = newH,
+                    x = it.x + (newW - it.widthDp) / 2f,
+                    y = it.y + (newH - it.heightDp) / 2f,
+                )
+            } else it
+        }
+    }
+
+    fun removeWidget(id: Int) {
+        runCatching { widgetHost.deleteAppWidgetId(id) }
+        if (selectedWidgetId == id) selectedWidgetId = null
+        commitWidgets(widgets.filter { it.appWidgetId != id })
+    }
+
+    fun finishAddWidget(id: Int) {
+        val info = widgetManager.getAppWidgetInfo(id)
+        if (info == null) {
+            runCatching { widgetHost.deleteAppWidgetId(id) }
+            notice = "Не удалось добавить виджет"
+            return
+        }
+        val (w, h) = widgetDefaultSize(info, density)
+        val center = viewCenterWorld()
+        var spot = center
+        search@ for (ring in 0..10) {
+            for (dx in -ring..ring) {
+                for (dy in -ring..ring) {
+                    if (max(abs(dx), abs(dy)) != ring) continue
+                    val p = Offset(center.x + dx * 60f, center.y + dy * 60f)
+                    val clearOfIcons = placements.none { abs(it.x - p.x) < w / 2f + 50f && abs(it.y - p.y) < h / 2f + 55f }
+                    val clearOfWidgets = widgets.none {
+                        abs(it.x - p.x) < (it.widthDp + w) / 2f && abs(it.y - p.y) < (it.heightDp + h) / 2f
+                    }
+                    if (clearOfIcons && clearOfWidgets) {
+                        spot = p
+                        break@search
+                    }
+                }
+            }
+        }
+        commitWidgets(widgets + WidgetPlacement(id, spot.x, spot.y, w, h))
+        pushWidgetOptions(widgetManager, id, w, h)
+        selectedWidgetId = id
+        notice = "Виджет добавлен. Перетащите его, измените размер или нажмите ✓"
+    }
+
+    fun configureOrFinish(id: Int) {
+        val info = widgetManager.getAppWidgetInfo(id)
+        if (info?.configure != null) {
+            try {
+                @Suppress("DEPRECATION")
+                widgetHost.startAppWidgetConfigureActivityForResult(activity, id, 0, REQUEST_CONFIGURE_WIDGET, null)
+            } catch (_: Exception) {
+                finishAddWidget(id)
+                pendingWidgetId = NO_WIDGET
+            }
+        } else {
+            finishAddWidget(id)
+            pendingWidgetId = NO_WIDGET
+        }
+    }
+
+    val bindLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val id = pendingWidgetId
+        if (id != NO_WIDGET) {
+            if (result.resultCode == Activity.RESULT_OK) {
+                configureOrFinish(id)
+            } else {
+                runCatching { widgetHost.deleteAppWidgetId(id) }
+                pendingWidgetId = NO_WIDGET
+            }
+        }
+    }
+
+    fun addWidget(option: WidgetOption) {
+        widgetPickerOpen = false
         val id = widgetHost.allocateAppWidgetId()
         pendingWidgetId = id
-        val pickIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_PICK).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
-        widgetPickerLauncher.launch(pickIntent)
+        val bound = try {
+            widgetManager.bindAppWidgetIdIfAllowed(id, option.info.profile, option.info.provider, null)
+        } catch (_: Exception) {
+            false
+        }
+        if (bound) {
+            configureOrFinish(id)
+        } else {
+            val intent = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).apply {
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, option.info.provider)
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, option.info.profile)
+            }
+            try {
+                bindLauncher.launch(intent)
+            } catch (_: Exception) {
+                runCatching { widgetHost.deleteAppWidgetId(id) }
+                pendingWidgetId = NO_WIDGET
+                notice = "Не удалось добавить виджет"
+            }
+        }
     }
 
-    val appByPackage = remember(apps) { apps.associateBy { it.packageName } }
-    val glassStrength = when (settings.graphicsMode) {
-        GraphicsMode.MAXIMUM -> 1.0f
-        GraphicsMode.BALANCED -> 0.78f
-        GraphicsMode.SAVER -> 0.52f
+    fun openWidgetPicker() {
+        editSheetOpen = false
+        widgetPickerOpen = true
+        widgetsLoading = true
+        scope.launch {
+            widgetOptions = withContext(Dispatchers.Default) { loadWidgetOptions(activity) }
+            widgetsLoading = false
+        }
     }
-    val colorScheme = darkColorScheme(
-        background = Night,
-        surface = Color(0xFF101E30),
-        onSurface = GlassText,
-        onBackground = GlassText,
-        primary = Cyan,
-    )
 
-    MaterialTheme(colorScheme = colorScheme) {
-        Box(modifier = Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF07111E), Color(0xFF12243B), Color(0xFF090F1D))))) {
-            InfiniteCanvas(
-                apps = appByPackage,
-                placements = placements,
-                widgets = widgets,
-                widgetHost = widgetHost,
-                widgetManager = widgetManager,
-                camera = camera,
-                settings = settings,
-                glassStrength = glassStrength,
-                onCameraChange = { camera = it },
-                onDoubleTapBlank = { camera = CameraState() },
-                onLongPressBlank = { editSheetOpen = true },
-                onLaunch = ::launch,
-                onAppLongPress = { selectedApp = it },
-            )
+    DisposableEffect(widgetHost) {
+        runCatching { widgetHost.startListening() }
+        activity.activityResultHandler = { requestCode, resultCode, data ->
+            if (requestCode == REQUEST_CONFIGURE_WIDGET) {
+                val id = data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pendingWidgetId) ?: pendingWidgetId
+                if (resultCode == Activity.RESULT_OK && id != NO_WIDGET) {
+                    finishAddWidget(id)
+                } else if (id != NO_WIDGET) {
+                    runCatching { widgetHost.deleteAppWidgetId(id) }
+                }
+                pendingWidgetId = NO_WIDGET
+            }
+        }
+        onDispose {
+            activity.activityResultHandler = null
+            runCatching { widgetHost.stopListening() }
+        }
+    }
 
-            DockBar(
-                apps = favorites.take(6).mapNotNull { appByPackage[it] },
-                onOpenDrawer = { drawerOpen = true; drawerMode = DrawerMode.FAVORITES },
-                onLaunch = ::launch,
-                onLongPress = { selectedApp = it },
-                onReorder = { source, target ->
-                    val from = favorites.indexOf(source.packageName)
-                    val to = favorites.indexOf(target.packageName)
-                    if (from >= 0 && to >= 0 && from != to) {
-                        val next = favorites.toMutableList()
-                        val moved = next[from]
-                        next[from] = next[to]
-                        next[to] = moved
-                        saveFavorites(next)
+    // ---- Wallpaper ----------------------------------------------------------------------------------
+
+    val wallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { importWallpaper(activity, uri, store.wallpaperFile()) }
+                if (ok) {
+                    wallpaperVersion += 1
+                    store.saveWallpaperVersion(wallpaperVersion)
+                    notice = "Обои обновлены"
+                } else {
+                    notice = "Не удалось загрузить картинку"
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(wallpaperVersion) {
+        wallpaper = withContext(Dispatchers.IO) { loadWallpaperBitmap(store.wallpaperFile()) }
+    }
+
+    // ---- Usage statistics / sorting -----------------------------------------------------------------
+
+    fun changeSort(option: SortMode) {
+        if (option.needsUsage && !usageAccess) {
+            pendingSort = option
+            usageHint = true
+            return
+        }
+        sortMode = option
+        descending = option != SortMode.NAME
+        pendingSort = null
+        usageHint = false
+    }
+
+    fun openUsageSettings() {
+        runCatching { activity.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+            .onFailure { notice = "Не удалось открыть настройки доступа" }
+    }
+
+    LaunchedEffect(sortMode, usageAccess, drawerOpen) {
+        if (drawerOpen && usageAccess && sortMode.needsUsage) {
+            usage = withContext(Dispatchers.Default) { loadUsage(activity) }
+        }
+    }
+
+    // ---- Lifecycle ----------------------------------------------------------------------------------
+
+    LaunchedEffect(Unit) {
+        if (settings.keepLastPosition) {
+            val saved = store.loadCamera()
+            camera.jumpTo(saved.x, saved.y, saved.zoom.coerceIn(settings.minZoom, settings.maxZoom))
+        }
+    }
+
+    LaunchedEffect(camera) {
+        snapshotFlow { camera.x to camera.y }.collect { (cx, cy) ->
+            light.panX = (cx / 900f).coerceIn(-1f, 1f) * 0.5f
+            light.panY = (cy / 900f).coerceIn(-1f, 1f) * 0.5f
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    refreshApps()
+                    usageAccess = hasUsageAccess(activity)
+                    if (usageAccess) {
+                        pendingSort?.let {
+                            sortMode = it
+                            descending = true
+                            pendingSort = null
+                            usageHint = false
+                        }
                     }
-                },
-                onBoundsChanged = { dockBounds = it },
-                glassStrength = glassStrength,
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 8.dp)
-            )
+                    if (!latestSettings.keepLastPosition) camera.jumpTo(0f, 0f, 1f)
+                }
 
-            if (drawerOpen) {
+                Lifecycle.Event.ON_PAUSE -> {
+                    store.saveCamera(camera.x, camera.y, camera.zoom)
+                    store.saveWidgets(widgets)
+                }
+
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(activity.homeSignal) {
+        if (activity.homeSignal > 0) {
+            drawerOpen = false
+            menuTarget = null
+            folderMenu = null
+            openFolderId = null
+            folderEditor = null
+            folderChooserFor = null
+            editSheetOpen = false
+            settingsOpen = false
+            widgetPickerOpen = false
+            wallpaperSheetOpen = false
+            appPickerOpen = false
+            selectedWidgetId = null
+            if (!settings.keepLastPosition) camera.animateTo(0f, 0f, 1f)
+        }
+    }
+
+    // ---- Drag and drop ------------------------------------------------------------------------------
+
+    fun dockSlotAt(p: Offset): Int? {
+        if (dockBounds == Rect.Zero) return null
+        val zone = Rect(dockBounds.left - 8f, dockBounds.top - 28f, dockBounds.right + 8f, dockBounds.bottom + 28f)
+        if (!zone.contains(p)) return null
+        var best = -1
+        var bestDistance = Float.MAX_VALUE
+        for ((index, rect) in dockSlotBounds) {
+            val distance = abs(rect.center.x - p.x)
+            if (distance < bestDistance) {
+                bestDistance = distance
+                best = index
+            }
+        }
+        return if (best >= 0) best else null
+    }
+
+    fun overTrash(p: Offset): Boolean =
+        trashBounds != Rect.Zero && Rect(trashBounds.left - 24f, trashBounds.top - 24f, trashBounds.right + 24f, trashBounds.bottom + 24f).contains(p)
+
+    fun handleDrop(payload: DragPayload, p: Offset) {
+        val slot = dockSlotAt(p)
+        val trash = overTrash(p) && payload.canTrash()
+        when (payload) {
+            is DragApp -> when {
+                trash -> when (payload.source) {
+                    DragSource.CANVAS -> removeFromCanvas(payload.app.packageName)
+                    DragSource.DOCK, DragSource.PANEL_FAVORITES -> removeFromFavorites(payload.app.packageName)
+                    DragSource.PANEL_ALL -> Unit
+                }
+
+                slot != null -> {
+                    if (payload.source == DragSource.CANVAS) removeFromCanvas(payload.app.packageName)
+                    pinToDock(payload.app.packageName, slot)
+                }
+
+                else -> placeOnCanvasAt(payload.app.packageName, rootToWorld(p))
+            }
+
+            is DragFolder -> when {
+                trash -> commitFavorites(favorites.filterNot { it.key == payload.folder.key })
+                slot != null -> moveEntry(payload.folder.key, slot)
+                else -> notice = "Папки живут только в Избранном и Dock"
+            }
+        }
+        if (payload.fromPanel()) drawerOpen = false
+    }
+
+    fun dragStart(payload: DragPayload, p: Offset) {
+        selectedWidgetId = null
+        drag.payload = payload
+        drag.pointer = p
+    }
+
+    fun dragMove(p: Offset) {
+        drag.pointer = p
+    }
+
+    fun dragEnd(p: Offset) {
+        val payload = drag.payload ?: return
+        drag.payload = null
+        handleDrop(payload, p)
+    }
+
+    fun dragCancel() {
+        drag.payload = null
+    }
+
+    // ---- Appearance ----------------------------------------------------------------------------------
+
+    val glassParams = remember(settings, density) {
+        val mode = settings.graphicsMode
+        val blurBase = when (mode) {
+            GraphicsMode.MAXIMUM -> 26f
+            GraphicsMode.BALANCED -> 14f
+            GraphicsMode.SAVER -> 0f
+        }
+        GlassParams(
+            opacity = settings.glassOpacity * (if (mode == GraphicsMode.SAVER) 1.15f else 1f),
+            blurRadiusPx = blurBase * settings.blurIntensity * density,
+            highlight = settings.highlightStrength * when (mode) {
+                GraphicsMode.MAXIMUM -> 1f
+                GraphicsMode.BALANCED -> 0.8f
+                GraphicsMode.SAVER -> 0.45f
+            },
+            cornerScale = settings.cornerScale,
+            animScale = settings.animationIntensity * when (mode) {
+                GraphicsMode.MAXIMUM -> 1f
+                GraphicsMode.BALANCED -> 0.8f
+                GraphicsMode.SAVER -> 0.4f
+            },
+            shadows = mode != GraphicsMode.SAVER,
+            dynamicLight = mode == GraphicsMode.MAXIMUM,
+        )
+    }
+    val useBackdrop = settings.graphicsMode != GraphicsMode.SAVER &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && settings.blurIntensity > 0.02f
+
+    val dragFromPanel = drag.payload?.fromPanel() == true
+    val panelFade by animateFloatAsState(
+        targetValue = if (dragFromPanel) 0f else 1f,
+        animationSpec = glassSpec(glassParams.animScale, 180),
+        label = "panelFade",
+    )
+    val highlightSlot by remember { derivedStateOf { if (drag.payload != null) dockSlotAt(drag.pointer) else null } }
+    val trashActive by remember { derivedStateOf { drag.payload != null && overTrash(drag.pointer) } }
+    val dockEntries = favorites.take(DOCK_SIZE)
+
+    val hiddenCanvasPackage = (drag.payload as? DragApp)?.takeIf { it.source == DragSource.CANVAS }?.app?.packageName
+    val hiddenDockKey = when (val payload = drag.payload) {
+        is DragApp -> if (payload.source == DragSource.DOCK) "a:${payload.app.packageName}" else null
+        is DragFolder -> if (payload.source == DragSource.DOCK) payload.folder.key else null
+        null -> null
+    }
+
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = Cyan,
+            secondary = Ice,
+            background = Night,
+            surface = Night,
+            onPrimary = Night,
+            onBackground = GlassText,
+            onSurface = GlassText,
+        ),
+    ) {
+        CompositionLocalProvider(
+            LocalGlass provides glassParams,
+            LocalLight provides light,
+            LocalBackdrop provides (if (useBackdrop) backdropLayer else null),
+        ) {
+            TiltEffect(light, enabled = settings.graphicsMode == GraphicsMode.MAXIMUM)
+
+            Box(Modifier.fillMaxSize().background(Night)) {
+                // Everything that glass surfaces can "see through" lives in this box.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (useBackdrop) {
+                                Modifier.drawWithContent {
+                                    backdropLayer.record { this@drawWithContent.drawContent() }
+                                    drawLayer(backdropLayer)
+                                }
+                            } else Modifier,
+                        ),
+                ) {
+                    CompositionLocalProvider(LocalBackdrop provides null) {
+                        WallpaperLayer(wallpaper, camera, settings.parallax)
+                        CanvasLayer(
+                            camera = camera,
+                            apps = appByPackage,
+                            placements = placements,
+                            widgets = widgets,
+                            widgetHost = widgetHost,
+                            widgetManager = widgetManager,
+                            settings = settings,
+                            hiddenPackage = hiddenCanvasPackage,
+                            selectedWidgetId = selectedWidgetId,
+                            onSelectWidget = { selectWidget(it) },
+                            onWidgetMove = { id, dx, dy -> moveWidget(id, dx, dy) },
+                            onWidgetResize = { id, dw, dh -> resizeWidget(id, dw, dh) },
+                            onWidgetRemove = { removeWidget(it) },
+                            onLaunch = { launchApp(it) },
+                            onItemMenu = { menuTarget = it },
+                            onItemDragStart = { app, p -> dragStart(DragApp(app, DragSource.CANVAS), p) },
+                            onItemDrag = { dragMove(it) },
+                            onItemDragEnd = { dragEnd(it) },
+                            onItemDragCancel = { dragCancel() },
+                            onBlankLongPress = { world ->
+                                editAnchor = world
+                                editSheetOpen = true
+                            },
+                            onDoubleTapBlank = { camera.animateTo(0f, 0f, 1f) },
+                            onViewportChanged = { viewport = it },
+                        )
+                    }
+                }
+
+                DockBar(
+                    entries = dockEntries,
+                    appsByPkg = appByPackage,
+                    highlightSlot = highlightSlot,
+                    hiddenKey = hiddenDockKey,
+                    onOpenDrawer = {
+                        drawerOpen = true
+                        drawerMode = DrawerMode.FAVORITES
+                    },
+                    onTapApp = { launchApp(it) },
+                    onTapFolder = { openFolderId = it.id },
+                    onMenuApp = { menuTarget = it },
+                    onMenuFolder = { folderMenu = it },
+                    onDragStart = { payload, p -> dragStart(payload, p) },
+                    onDrag = { dragMove(it) },
+                    onDragEnd = { dragEnd(it) },
+                    onDragCancel = { dragCancel() },
+                    onSlotBounds = { index, rect -> dockSlotBounds[index] = rect },
+                    onBounds = { dockBounds = it },
+                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp),
+                )
+
                 AppDrawer(
+                    visible = drawerOpen,
+                    fade = panelFade,
                     mode = drawerMode,
-                    glassStrength = glassStrength,
-                    favorites = favorites.mapNotNull { appByPackage[it] },
+                    favorites = favorites,
+                    appsByPkg = appByPackage,
                     allApps = apps,
                     searchText = searchText,
                     onSearchChange = { searchText = it },
                     sortMode = sortMode,
-                    onSortModeChange = { sortMode = it },
+                    onSortModeChange = { changeSort(it) },
                     descending = descending,
                     onDescendingChange = { descending = it },
+                    usage = usage,
+                    usageAccess = usageAccess,
+                    usageHint = usageHint,
+                    onUsageSettings = { openUsageSettings() },
+                    onDismissUsageHint = {
+                        usageHint = false
+                        pendingSort = null
+                    },
                     onClose = { drawerOpen = false },
                     onModeChange = { drawerMode = it },
-                    onLaunch = ::launch,
-                    draggedApp = draggingApp,
-                    onDragStart = { app -> draggingApp = app },
-                    onDragEnd = { app, position ->
-                        when {
-                            dockBounds != Rect.Zero && dockBounds.contains(position) ->
-                                saveFavorites(listOf(app.packageName) + favorites.filterNot { it == app.packageName })
-                            drawerMode == DrawerMode.FAVORITES && trashBounds != Rect.Zero && trashBounds.contains(position) ->
-                                saveFavorites(favorites.filterNot { it == app.packageName })
-                            else -> selectedApp = app
-                        }
-                        draggingApp = null
-                    },
-                    onTrashBoundsChanged = { trashBounds = it },
+                    onLaunch = { launchApp(it) },
+                    onOpenFolder = { openFolderId = it.id },
+                    onAppMenu = { menuTarget = it },
+                    onFolderMenu = { folderMenu = it },
+                    dragPayload = drag.payload,
+                    onDragStart = { payload, p -> dragStart(payload, p) },
+                    onDrag = { dragMove(it) },
+                    onDragEnd = { dragEnd(it) },
+                    onDragCancel = { dragCancel() },
                 )
-            }
 
-            if (editSheetOpen) {
-                EditSheet(
-                    onDismiss = { editSheetOpen = false },
-                    onSettings = { editSheetOpen = false; settingsOpen = true },
-                    onAddWidget = { editSheetOpen = false; requestWidget() },
-                    onWallpaper = { editSheetOpen = false; notice = "Выбор обоев будет добавлен в следующем этапе" },
+                TrashZone(
+                    visible = drag.payload?.canTrash() == true,
+                    active = trashActive,
+                    onBounds = { trashBounds = it },
+                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 110.dp),
                 )
-            }
 
-            if (settingsOpen) {
-                SettingsSheet(
-                    settings = settings,
-                    onSettingsChange = { settings = it; store.saveSettings(it) },
-                    onDismiss = { settingsOpen = false },
-                )
-            }
+                // ---- Modal windows: each one blocks every window below it --------------------------------
 
-            selectedApp?.let { app ->
-                AppActionsSheet(
-                    app = app,
-                    isFavorite = app.packageName in favorites,
-                    onDismiss = { selectedApp = null },
-                    onInfo = { openAppInfo(app) },
-                    onUninstall = { uninstall(app) },
-                    onShare = { shareApk(app) },
-                    onPlace = { placeOnCanvas(app) },
-                    onRemoveFavorite = {
-                        saveFavorites(favorites.filterNot { it == app.packageName })
-                        selectedApp = null
-                    },
-                    onPinDock = {
-                        saveFavorites(listOf(app.packageName) + favorites.filterNot { it == app.packageName })
-                        selectedApp = null
-                    },
-                )
-            }
-
-            notice?.let { message ->
-                NoticePill(message = message, onDismiss = { notice = null }, modifier = Modifier.align(Alignment.TopCenter).padding(top = 52.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun InfiniteCanvas(
-    apps: Map<String, LauncherApp>,
-    placements: List<CanvasPlacement>,
-    widgets: List<WidgetPlacement>,
-    widgetHost: AppWidgetHost,
-    widgetManager: AppWidgetManager,
-    camera: CameraState,
-    settings: LauncherSettings,
-    glassStrength: Float,
-    onCameraChange: (CameraState) -> Unit,
-    onDoubleTapBlank: () -> Unit,
-    onLongPressBlank: () -> Unit,
-    onLaunch: (LauncherApp) -> Unit,
-    onAppLongPress: (LauncherApp) -> Unit,
-) {
-    val currentCamera by rememberUpdatedState(camera)
-    BoxWithConstraints(
-        Modifier.fillMaxSize()
-            .pointerInput(settings.minZoom, settings.maxZoom) {
-                detectTransformGestures { centroid, pan, zoomChange, _ ->
-                    val old = currentCamera
-                    val oldZoom = old.zoom
-                    val newZoom = (oldZoom * zoomChange).coerceIn(settings.minZoom, settings.maxZoom)
-                    val center = Offset(size.width / 2f, size.height / 2f)
-                    val focal = centroid - center
-                    val ratio = newZoom / oldZoom
-                    onCameraChange(
-                        CameraState(
-                            x = pan.x + focal.x - (focal.x - old.x) * ratio,
-                            y = pan.y + focal.y - (focal.y - old.y) * ratio,
-                            zoom = newZoom,
-                        ),
+                val openFolder = favorites.firstOrNull { it is FavFolder && it.id == openFolderId } as? FavFolder
+                if (openFolder != null) {
+                    FolderPopup(
+                        name = openFolder.name,
+                        apps = openFolder.packages.mapNotNull { appByPackage[it] },
+                        onDismiss = { openFolderId = null },
+                        onLaunch = { launchApp(it) },
+                        onMenu = { menuTarget = it },
+                        onEdit = {
+                            folderEditor = FolderEditorState(openFolder.id, openFolder.name, openFolder.packages.toSet())
+                        },
                     )
                 }
-            }
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onDoubleTap = { onDoubleTapBlank() },
-                    onLongPress = { onLongPressBlank() },
-                )
-            },
-    ) {
-        val density = LocalDensity.current
-        val viewportWidthPx = with(density) { maxWidth.toPx() }
-        val viewportHeightPx = with(density) { maxHeight.toPx() }
-        val centerX = viewportWidthPx / 2f
-        val centerY = viewportHeightPx / 2f
 
-        Canvas(Modifier.fillMaxSize()) {
-            val step = (58.dp.toPx() * camera.zoom).coerceAtLeast(28.dp.toPx())
-            val dotRadius = (1.1.dp.toPx() * camera.zoom).coerceIn(0.6.dp.toPx(), 1.5.dp.toPx())
-            val startX = ((camera.x + size.width / 2f) % step + step) % step
-            val startY = ((camera.y + size.height / 2f) % step + step) % step
-            var x = startX
-            while (x < size.width) {
-                var y = startY
-                while (y < size.height) {
-                    drawCircle(Color.White.copy(alpha = 0.12f), radius = dotRadius, center = Offset(x, y))
-                    y += step
-                }
-                x += step
-            }
-            drawCircle(Cyan.copy(alpha = 0.035f), radius = size.minDimension * 0.33f, center = Offset(centerX, centerY))
-        }
-
-        Column(
-            modifier = Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 72.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Text("NEXUS", color = Color.White.copy(alpha = 0.88f), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-            Text("INFINITE SPACE", color = MutedText.copy(alpha = 0.70f), fontSize = 9.sp, letterSpacing = 2.sp)
-        }
-
-        widgets.forEach { widget ->
-            val info = remember(widget.appWidgetId) { runCatching { widgetManager.getAppWidgetInfo(widget.appWidgetId) }.getOrNull() }
-            if (info != null) {
-                val widthDp = info.minWidth.coerceAtLeast(150).dp
-                val heightDp = info.minHeight.coerceAtLeast(100).dp
-                val widthPx = with(density) { widthDp.toPx() } * camera.zoom
-                val heightPx = with(density) { heightDp.toPx() } * camera.zoom
-                val px = centerX + camera.x + with(density) { widget.x.dp.toPx() * camera.zoom }
-                val py = centerY + camera.y + with(density) { widget.y.dp.toPx() * camera.zoom }
-                if (px + widthPx / 2f >= 0f && px - widthPx / 2f <= viewportWidthPx &&
-                    py + heightPx / 2f >= 0f && py - heightPx / 2f <= viewportHeightPx
-                ) Box(
-                    modifier = Modifier
-                        .offset { IntOffset((px - with(density) { widthDp.toPx() / 2f }).roundToInt(), (py - with(density) { heightDp.toPx() / 2f }).roundToInt()) }
-                        .size(widthDp, heightDp)
-                        .graphicsLayer {
-                            scaleX = camera.zoom
-                            scaleY = camera.zoom
-                            transformOrigin = TransformOrigin.Center
-                        }
-                        .liquidGlass(16.dp, glassStrength)
-                        .padding(5.dp),
-                ) {
-                    AndroidView(
-                        factory = { context -> widgetHost.createView(context, widget.appWidgetId, info) },
-                        modifier = Modifier.fillMaxSize(),
+                if (editSheetOpen) {
+                    EditSheet(
+                        onAddApp = {
+                            editSheetOpen = false
+                            appPickerOpen = true
+                        },
+                        onAddWidget = { openWidgetPicker() },
+                        onWallpaper = {
+                            editSheetOpen = false
+                            wallpaperSheetOpen = true
+                        },
+                        onSettings = {
+                            editSheetOpen = false
+                            settingsOpen = true
+                        },
+                        onOverview = {
+                            editSheetOpen = false
+                            showOverview()
+                        },
+                        onCenter = {
+                            editSheetOpen = false
+                            camera.animateTo(0f, 0f, 1f)
+                        },
+                        onArrange = {
+                            editSheetOpen = false
+                            arrangeToGrid()
+                        },
+                        onDismiss = { editSheetOpen = false },
                     )
                 }
-            }
-        }
 
-        placements.forEach { placement ->
-            val app = apps[placement.packageName] ?: return@forEach
-            val px = centerX + camera.x + with(density) { placement.x.dp.toPx() * camera.zoom }
-            val py = centerY + camera.y + with(density) { placement.y.dp.toPx() * camera.zoom }
-            val iconRadius = with(density) { 64.dp.toPx() } * camera.zoom
-            if (px + iconRadius >= 0f && px - iconRadius <= viewportWidthPx &&
-                py + iconRadius >= 0f && py - iconRadius <= viewportHeightPx
-            ) CanvasAppIcon(
-                app = app,
-                zoom = camera.zoom,
-                glassStrength = glassStrength,
-                modifier = Modifier.offset { IntOffset((px - 39.dp.toPx() * camera.zoom).roundToInt(), (py - 44.dp.toPx() * camera.zoom).roundToInt()) },
-                onClick = { onLaunch(app) },
-                onLongPress = { onAppLongPress(app) },
-            )
-        }
-
-        Column(
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = 62.dp, end = 22.dp),
-            horizontalAlignment = Alignment.End,
-        ) {
-            Text("${(camera.zoom * 100).roundToInt()}%", color = MutedText, fontSize = 11.sp)
-            Text("Сведите два пальца для обзора", color = MutedText.copy(alpha = 0.65f), fontSize = 9.sp)
-        }
-    }
-}
-
-@Composable
-private fun CanvasAppIcon(
-    app: LauncherApp,
-    zoom: Float,
-    glassStrength: Float,
-    modifier: Modifier,
-    onClick: () -> Unit,
-    onLongPress: () -> Unit,
-) {
-    Column(
-        modifier = modifier.width((78 * zoom).coerceIn(54f, 112f).dp)
-            .combinedClickable(onClick = onClick, onLongClick = onLongPress),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(Modifier.size((52 * zoom).coerceIn(38f, 72f).dp).liquidGlass(17.dp, glassStrength).padding(6.dp), contentAlignment = Alignment.Center) {
-            Image(app.icon, null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-        }
-        Text(app.label, color = GlassText, fontSize = (10 * zoom).coerceIn(8f, 12f).sp, maxLines = 1, textAlign = TextAlign.Center)
-    }
-}
-
-@Composable
-private fun DockBar(
-    apps: List<LauncherApp>,
-    onOpenDrawer: () -> Unit,
-    onLaunch: (LauncherApp) -> Unit,
-    onLongPress: (LauncherApp) -> Unit,
-    onReorder: (LauncherApp, LauncherApp) -> Unit,
-    onBoundsChanged: (Rect) -> Unit,
-    glassStrength: Float,
-    modifier: Modifier = Modifier,
-) {
-    var verticalDelta by remember { mutableFloatStateOf(0f) }
-    var dockCells by remember { mutableStateOf<Map<String, Rect>>(emptyMap()) }
-    val currentDockCells by rememberUpdatedState(dockCells)
-    Row(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 18.dp).onGloballyPositioned { onBoundsChanged(it.boundsInRoot()) }
-            .liquidGlass(28.dp, glassStrength)
-            .pointerInput(Unit) {
-                detectVerticalDragGestures(
-                    onVerticalDrag = { _, amount -> verticalDelta += amount },
-                    onDragEnd = { if (verticalDelta < -55f) onOpenDrawer(); verticalDelta = 0f },
-                    onDragCancel = { verticalDelta = 0f },
-                )
-            }
-            .padding(horizontal = 10.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        (0 until 6).forEach { index ->
-            val app = apps.getOrNull(index)
-            if (app == null) {
-                Box(Modifier.size(44.dp).clip(RoundedCornerShape(15.dp)).background(Color.White.copy(alpha = 0.06f)), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Add, null, tint = MutedText.copy(alpha = 0.55f))
+                if (appPickerOpen) {
+                    AppPickerSheet(
+                        title = "Добавить на рабочий стол",
+                        apps = apps,
+                        onPick = { app ->
+                            appPickerOpen = false
+                            placeOnCanvasAt(app.packageName, freeSpotNear(editAnchor))
+                        },
+                        onDismiss = { appPickerOpen = false },
+                    )
                 }
-            } else {
-                var cellOrigin by remember(app.packageName) { mutableStateOf(Offset.Zero) }
-                val currentCellOrigin by rememberUpdatedState(cellOrigin)
-                Box(
-                    Modifier.size(44.dp)
-                        .onGloballyPositioned {
-                            cellOrigin = it.positionInRoot()
-                            dockCells = dockCells + (app.packageName to it.boundsInRoot())
-                        }
-                        .clickable { onLaunch(app) }
-                        .pointerInput(app.packageName) {
-                            var releasePosition = Offset.Zero
-                            detectDragGesturesAfterLongPress(
-                                onDragStart = { releasePosition = currentCellOrigin + it },
-                                onDrag = { change, _ ->
-                                    releasePosition = currentCellOrigin + change.position
-                                    change.consume()
-                                },
-                                onDragEnd = {
-                                    val targetPackage = currentDockCells.entries.firstOrNull { it.value.contains(releasePosition) }?.key
-                                    val target = apps.firstOrNull { it.packageName == targetPackage }
-                                    if (target != null && target.packageName != app.packageName) onReorder(app, target)
-                                    else onLongPress(app)
-                                },
-                                onDragCancel = { onLongPress(app) },
+
+                if (widgetPickerOpen) {
+                    WidgetPickerSheet(
+                        options = widgetOptions,
+                        loading = widgetsLoading,
+                        onPick = { addWidget(it) },
+                        onDismiss = { widgetPickerOpen = false },
+                    )
+                }
+
+                if (wallpaperSheetOpen) {
+                    WallpaperSheet(
+                        hasCustom = wallpaper != null,
+                        parallax = settings.parallax,
+                        onParallaxChange = {
+                            settings = settings.copy(parallax = it)
+                            store.saveSettings(settings)
+                        },
+                        onPick = {
+                            wallpaperSheetOpen = false
+                            wallpaperPicker.launch("image/*")
+                        },
+                        onReset = {
+                            wallpaperSheetOpen = false
+                            store.wallpaperFile().delete()
+                            wallpaperVersion += 1
+                            store.saveWallpaperVersion(wallpaperVersion)
+                        },
+                        onDismiss = { wallpaperSheetOpen = false },
+                    )
+                }
+
+                if (settingsOpen) {
+                    SettingsSheet(
+                        settings = settings,
+                        usageAccess = usageAccess,
+                        onSettingsChange = {
+                            settings = it
+                            store.saveSettings(it)
+                        },
+                        onOpenUsageSettings = { openUsageSettings() },
+                        onResetGlass = {
+                            settings = settings.copy(
+                                glassOpacity = 1f,
+                                blurIntensity = 1f,
+                                highlightStrength = 1f,
+                                cornerScale = 1f,
+                                animationIntensity = 1f,
                             )
+                            store.saveSettings(settings)
                         },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Image(app.icon, app.label, modifier = Modifier.size(43.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Fit)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AppDrawer(
-    mode: DrawerMode,
-    glassStrength: Float,
-    favorites: List<LauncherApp>,
-    allApps: List<LauncherApp>,
-    searchText: String,
-    onSearchChange: (String) -> Unit,
-    sortMode: SortMode,
-    onSortModeChange: (SortMode) -> Unit,
-    descending: Boolean,
-    onDescendingChange: (Boolean) -> Unit,
-    onClose: () -> Unit,
-    onModeChange: (DrawerMode) -> Unit,
-    onLaunch: (LauncherApp) -> Unit,
-    draggedApp: LauncherApp?,
-    onDragStart: (LauncherApp) -> Unit,
-    onDragEnd: (LauncherApp, Offset) -> Unit,
-    onTrashBoundsChanged: (Rect) -> Unit,
-) {
-    var horizontalDelta by remember { mutableFloatStateOf(0f) }
-    var showSortOptions by remember { mutableStateOf(false) }
-    val filtered = remember(mode, favorites, allApps, searchText, sortMode, descending) {
-        val source = if (mode == DrawerMode.FAVORITES) favorites else allApps
-        val matching = source.filter { it.label.contains(searchText, ignoreCase = true) }
-        if (mode == DrawerMode.FAVORITES) {
-            matching
-        } else {
-            val sorted = when (sortMode) {
-                SortMode.NAME -> matching.sortedBy { it.label.lowercase(Locale.getDefault()) }
-                SortMode.APK_SIZE -> matching.sortedBy { it.apkBytes }
-                SortMode.INSTALL_DATE -> matching.sortedBy { it.firstInstallTime }
-                SortMode.UPDATE_DATE -> matching.sortedBy { it.lastUpdateTime }
-            }
-            if (descending) sorted.reversed() else sorted
-        }
-    }
-
-    Box(
-        Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 42.dp, bottom = 98.dp),
-        contentAlignment = Alignment.BottomCenter,
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize().liquidGlass(32.dp, glassStrength).padding(horizontal = 14.dp, vertical = 12.dp)
-                .pointerInput(mode) {
-                    detectHorizontalDragGestures(
-                        onHorizontalDrag = { _, amount -> horizontalDelta += amount },
-                        onDragEnd = {
-                            if (horizontalDelta > 70f) onModeChange(DrawerMode.ALL_APPS)
-                            if (horizontalDelta < -70f) onModeChange(DrawerMode.FAVORITES)
-                            horizontalDelta = 0f
-                        },
+                        onDismiss = { settingsOpen = false },
                     )
-                },
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (mode == DrawerMode.ALL_APPS) {
-                    Text("Все приложения", color = GlassText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { onModeChange(DrawerMode.FAVORITES) }) {
-                        Icon(Icons.Rounded.ArrowBack, "Назад", tint = GlassText)
-                    }
-                } else {
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "Закрыть", tint = GlassText) }
                 }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.Black.copy(alpha = 0.18f)).padding(horizontal = 12.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Rounded.Search, null, tint = MutedText)
-                Spacer(Modifier.width(8.dp))
-                BasicTextField(
-                    value = searchText,
-                    onValueChange = onSearchChange,
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = GlassText),
-                    modifier = Modifier.weight(1f),
-                    decorationBox = { inner ->
-                        Box {
-                            if (searchText.isEmpty()) Text("Поиск приложений", color = MutedText.copy(alpha = 0.8f), fontSize = 14.sp)
-                            inner()
-                        }
-                    },
-                )
-            }
-            if (mode == DrawerMode.ALL_APPS) {
-                Spacer(Modifier.height(9.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Сортировка: ${sortMode.title}", color = MutedText, fontSize = 12.sp)
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { showSortOptions = !showSortOptions }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                        Icon(Icons.Rounded.Tune, null, tint = Cyan, modifier = Modifier.size(16.dp))
-                        Text("Изменить", color = Cyan, fontSize = 12.sp)
-                    }
-                    Text("По убыванию", color = MutedText, fontSize = 11.sp)
-                    Switch(checked = descending, onCheckedChange = onDescendingChange)
-                }
-                if (showSortOptions) {
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.Black.copy(alpha = 0.16f)).padding(8.dp)) {
-                        SortMode.entries.forEach { option ->
-                            TextButton(onClick = { onSortModeChange(option); showSortOptions = false }, modifier = Modifier.fillMaxWidth()) {
-                                Text(option.title, color = if (sortMode == option) Cyan else GlassText)
-                            }
-                        }
-                    }
-                }
-            } else {
-                Spacer(Modifier.height(8.dp))
-            }
-            if (mode == DrawerMode.ALL_APPS) {
-                Text(
-                    text = "${filtered.size} приложений",
-                    color = MutedText.copy(alpha = 0.72f), fontSize = 10.sp,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
-                )
-            } else {
-                Spacer(Modifier.height(2.dp))
-            }
-            AnimatedContent(
-                targetState = mode,
-                modifier = Modifier.weight(1f),
-                transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.985f)) togetherWith (fadeOut() + scaleOut(targetScale = 0.985f)) },
-                label = "drawer-content-replacement",
-            ) { targetMode ->
-                val targetSource = if (targetMode == DrawerMode.FAVORITES) favorites else allApps
-                val targetFiltered = remember(targetMode, favorites, allApps, searchText, sortMode, descending) {
-                    val matching = targetSource.filter { it.label.contains(searchText, ignoreCase = true) }
-                    if (targetMode == DrawerMode.FAVORITES) {
-                        matching
-                    } else {
-                        val sorted = when (sortMode) {
-                            SortMode.NAME -> matching.sortedBy { it.label.lowercase(Locale.getDefault()) }
-                            SortMode.APK_SIZE -> matching.sortedBy { it.apkBytes }
-                            SortMode.INSTALL_DATE -> matching.sortedBy { it.firstInstallTime }
-                            SortMode.UPDATE_DATE -> matching.sortedBy { it.lastUpdateTime }
-                        }
-                        if (descending) sorted.reversed() else sorted
-                    }
-                }
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(4),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 16.dp, top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
-                ) {
-                    items(targetFiltered, key = { it.packageName }) { app ->
-                        AppGridTile(
+
+                menuTarget?.let { app ->
+                    val pkg = app.packageName
+                    val topIndex = favorites.indexOfFirst { it is FavApp && it.packageName == pkg }
+                    val folderId = (favorites.firstOrNull { it is FavFolder && pkg in it.packages } as? FavFolder)?.id
+                    AppActionsSheet(
+                        state = AppMenuState(
                             app = app,
-                            onClick = { onLaunch(app) },
-                            onDragStart = { onDragStart(app) },
-                            onDragEnd = { position -> onDragEnd(app, position) },
-                        )
-                    }
+                            inFavorites = topIndex >= 0,
+                            folderId = folderId,
+                            onCanvas = placements.any { it.packageName == pkg },
+                            dockIndex = if (topIndex in 0 until DOCK_SIZE) topIndex else -1,
+                            hasFolders = favorites.any { it is FavFolder },
+                            favoritesCount = favorites.size,
+                            favoriteIndex = topIndex,
+                        ),
+                        actions = AppMenuActions(
+                            onOpen = {
+                                menuTarget = null
+                                launchApp(app)
+                            },
+                            onPlace = {
+                                menuTarget = null
+                                placeOnCanvasAt(pkg, freeSpotNear(viewCenterWorld()))
+                                drawerOpen = false
+                                notice = "Ярлык добавлен на рабочий стол"
+                            },
+                            onRemoveFromCanvas = {
+                                menuTarget = null
+                                removeFromCanvas(pkg)
+                            },
+                            onAddFavorite = {
+                                menuTarget = null
+                                addToFavorites(pkg)
+                                notice = "Добавлено в Избранное"
+                            },
+                            onRemoveFavorite = {
+                                menuTarget = null
+                                removeFromFavorites(pkg)
+                            },
+                            onPinDock = {
+                                menuTarget = null
+                                pinToDock(pkg)
+                                notice = "Закреплено в Dock"
+                            },
+                            onMoveUp = {
+                                menuTarget = null
+                                if (topIndex > 0) moveEntry(favorites[topIndex].key, topIndex - 1)
+                            },
+                            onMoveDown = {
+                                menuTarget = null
+                                if (topIndex >= 0) moveEntry(favorites[topIndex].key, topIndex + 1)
+                            },
+                            onCreateFolder = {
+                                menuTarget = null
+                                folderEditor = FolderEditorState(null, "Новая папка", setOf(pkg))
+                            },
+                            onAddToFolder = {
+                                menuTarget = null
+                                folderChooserFor = pkg
+                            },
+                            onRemoveFromFolder = {
+                                menuTarget = null
+                                if (folderId != null) removeFromFolder(folderId, pkg)
+                            },
+                            onInfo = {
+                                menuTarget = null
+                                openAppInfo(app)
+                            },
+                            onUninstall = {
+                                menuTarget = null
+                                uninstall(app)
+                            },
+                            onShare = {
+                                menuTarget = null
+                                shareApk(app)
+                            },
+                        ),
+                        onDismiss = { menuTarget = null },
+                    )
+                }
+
+                folderMenu?.let { folder ->
+                    FolderMenuSheet(
+                        name = folder.name,
+                        onOpen = {
+                            folderMenu = null
+                            openFolderId = folder.id
+                        },
+                        onEdit = {
+                            folderMenu = null
+                            folderEditor = FolderEditorState(folder.id, folder.name, folder.packages.toSet())
+                        },
+                        onDissolve = {
+                            folderMenu = null
+                            dissolveFolder(folder.id)
+                        },
+                        onRemove = {
+                            folderMenu = null
+                            commitFavorites(favorites.filterNot { it.key == folder.key })
+                        },
+                        onDismiss = { folderMenu = null },
+                    )
+                }
+
+                folderChooserFor?.let { pkg ->
+                    FolderChooserSheet(
+                        folders = favorites.filterIsInstance<FavFolder>().map { it.id to it.name },
+                        onPick = { id ->
+                            folderChooserFor = null
+                            addToFolder(id, pkg)
+                        },
+                        onDismiss = { folderChooserFor = null },
+                    )
+                }
+
+                folderEditor?.let { editor ->
+                    val currentPackages = (favorites.firstOrNull { it is FavFolder && it.id == editor.folderId } as? FavFolder)
+                        ?.packages ?: emptyList()
+                    val topLevel = favorites.filterIsInstance<FavApp>().map { it.packageName }
+                    val candidates = (currentPackages + topLevel + editor.initiallySelected).distinct()
+                        .mapNotNull { appByPackage[it] }
+                    FolderEditorSheet(
+                        state = editor,
+                        candidates = candidates,
+                        onConfirm = { name, selected ->
+                            folderEditor = null
+                            if (editor.folderId == null) createFolder(name, selected) else updateFolder(editor.folderId, name, selected)
+                        },
+                        onDismiss = { folderEditor = null },
+                    )
+                }
+
+                DragGhost(drag, appByPackage)
+
+                notice?.let { message ->
+                    NoticePill(
+                        message = message,
+                        onDismiss = { notice = null },
+                        modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 10.dp),
+                    )
                 }
             }
-            if (mode == DrawerMode.FAVORITES) {
-                Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.Center) {
-                    Text("Свайп вправо — все приложения", color = MutedText.copy(alpha = 0.62f), fontSize = 9.sp)
-                }
-            }
-        }
-        if (draggedApp != null && mode == DrawerMode.FAVORITES) {
-            Box(
-                Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp)
-                    .size(54.dp).onGloballyPositioned { onTrashBoundsChanged(it.boundsInRoot()) }
-                    .liquidGlass(18.dp, 1f),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.Delete, "Убрать из Избранного", tint = Color(0xFFFFB8C0), modifier = Modifier.size(25.dp))
-            }
-        }
-    }
-    LaunchedEffect(draggedApp, mode) {
-        if (draggedApp == null || mode != DrawerMode.FAVORITES) onTrashBoundsChanged(Rect.Zero)
-    }
-}
-
-@Composable
-private fun AppGridTile(
-    app: LauncherApp,
-    onClick: () -> Unit,
-    onDragStart: () -> Unit,
-    onDragEnd: (Offset) -> Unit,
-) {
-    var tileOrigin by remember { mutableStateOf(Offset.Zero) }
-    val currentTileOrigin by rememberUpdatedState(tileOrigin)
-    var releasePosition by remember { mutableStateOf(Offset.Zero) }
-    Column(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-            .onGloballyPositioned { tileOrigin = it.positionInRoot() }
-            .clickable(onClick = onClick)
-            .pointerInput(app.packageName) {
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { local ->
-                        releasePosition = currentTileOrigin + local
-                        onDragStart()
-                    },
-                    onDrag = { change, _ ->
-                        releasePosition = currentTileOrigin + change.position
-                        change.consume()
-                    },
-                    onDragEnd = { onDragEnd(releasePosition) },
-                    onDragCancel = { onDragEnd(Offset.Unspecified) },
-                )
-            }
-            .padding(vertical = 3.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Image(app.icon, app.label, modifier = Modifier.size(48.dp), contentScale = ContentScale.Fit)
-        Text(app.label, color = GlassText, fontSize = 10.sp, maxLines = 2, textAlign = TextAlign.Center, lineHeight = 12.sp)
-    }
-}
-
-@Composable
-private fun EditSheet(onDismiss: () -> Unit, onSettings: () -> Unit, onAddWidget: () -> Unit, onWallpaper: () -> Unit) {
-    BottomGlassSheet(title = "Настроить пространство", onDismiss = onDismiss) {
-        SheetAction(Icons.Rounded.Add, "Добавить виджет", "Настоящие виджеты Android", onAddWidget)
-        SheetAction(Icons.Rounded.Home, "Изменить обои", "Фон и глубина пространства", onWallpaper)
-        SheetAction(Icons.Rounded.Tune, "Настройки рабочего стола", "Масштаб, камера и эффекты", onSettings)
-    }
-}
-
-@Composable
-private fun SettingsSheet(settings: LauncherSettings, onSettingsChange: (LauncherSettings) -> Unit, onDismiss: () -> Unit) {
-    BottomGlassSheet(title = "Настройки NEXUS", onDismiss = onDismiss) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Запоминать положение камеры", color = GlassText, fontWeight = FontWeight.Medium)
-                Text("Иначе при возвращении домой камера будет в центре", color = MutedText, fontSize = 11.sp)
-            }
-            Switch(settings.keepLastPosition, { onSettingsChange(settings.copy(keepLastPosition = it)) })
-        }
-        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
-        Text("Минимальный масштаб: ${(settings.minZoom * 100).roundToInt()}%", color = GlassText, fontSize = 13.sp)
-        Slider(settings.minZoom, { value -> onSettingsChange(settings.copy(minZoom = value.coerceAtMost(settings.maxZoom - 0.1f))) }, valueRange = 0.2f..1f)
-        Text("Максимальный масштаб: ${(settings.maxZoom * 100).roundToInt()}%", color = GlassText, fontSize = 13.sp)
-        Slider(settings.maxZoom, { value -> onSettingsChange(settings.copy(maxZoom = value.coerceAtLeast(settings.minZoom + 0.1f))) }, valueRange = 1.5f..5f)
-        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
-        Text("Качество эффектов", color = GlassText, fontWeight = FontWeight.Medium)
-        GraphicsMode.entries.forEach { mode ->
-            val title = when (mode) {
-                GraphicsMode.MAXIMUM -> "Максимальный"
-                GraphicsMode.BALANCED -> "Сбалансированный"
-                GraphicsMode.SAVER -> "Энергосбережение"
-            }
-            Row(Modifier.fillMaxWidth().combinedClickable(onClick = { onSettingsChange(settings.copy(graphicsMode = mode)) }).padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(title, color = GlassText, modifier = Modifier.weight(1f))
-                if (settings.graphicsMode == mode) Text("✓", color = Cyan, fontWeight = FontWeight.Bold)
-            }
-        }
-    }
-}
-
-@Composable
-private fun AppActionsSheet(
-    app: LauncherApp,
-    isFavorite: Boolean,
-    onDismiss: () -> Unit,
-    onInfo: () -> Unit,
-    onUninstall: () -> Unit,
-    onShare: () -> Unit,
-    onPlace: () -> Unit,
-    onRemoveFavorite: () -> Unit,
-    onPinDock: () -> Unit,
-) {
-    BottomGlassSheet(title = app.label, onDismiss = onDismiss) {
-        SheetAction(Icons.Rounded.Home, "Разместить на рабочем столе", "Добавить ярлык на бесконечный холст", onPlace)
-        SheetAction(Icons.Rounded.Add, "Закрепить в Dock", "Переместить в число первых шести ярлыков", onPinDock)
-        if (isFavorite) SheetAction(Icons.Rounded.Delete, "Убрать из Избранного", "Приложение останется установленным", onRemoveFavorite)
-        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
-        SheetAction(Icons.Rounded.Info, "О приложении", "Открыть системные сведения Android", onInfo)
-        SheetAction(Icons.Rounded.Delete, "Удалить", "Удалить приложение с устройства", onUninstall)
-        SheetAction(Icons.Rounded.Share, "Поделиться APK", "Передать установочный файл", onShare)
-    }
-}
-
-@Composable
-private fun BottomGlassSheet(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.24f)), contentAlignment = Alignment.BottomCenter) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp)
-                .liquidGlass(30.dp, 1f).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, color = GlassText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                IconButton(onClick = onDismiss) { Icon(Icons.Rounded.KeyboardArrowDown, "Закрыть", tint = GlassText) }
-            }
-            content()
-            Spacer(Modifier.height(6.dp))
-        }
-    }
-}
-
-@Composable
-private fun SheetAction(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).combinedClickable(onClick = onClick).padding(vertical = 8.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, tint = Cyan, modifier = Modifier.size(23.dp))
-        Spacer(Modifier.width(13.dp))
-        Column {
-            Text(title, color = GlassText, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-            Text(subtitle, color = MutedText, fontSize = 10.sp)
-        }
-    }
-}
-
-@Composable
-private fun NoticePill(message: String, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.liquidGlass(22.dp, 0.95f).padding(horizontal = 15.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(message, color = GlassText, fontSize = 12.sp)
-        Spacer(Modifier.width(8.dp))
-        IconButton(onClick = onDismiss, modifier = Modifier.size(20.dp)) {
-            Icon(Icons.Rounded.KeyboardArrowDown, null, tint = MutedText, modifier = Modifier.size(17.dp))
         }
     }
 }

@@ -79,6 +79,11 @@ jobs:
           mkdir -p /tmp/ci && cd /tmp/ci
           if [ -f "$GITHUB_WORKSPACE/ci.log" ]; then tail -n 900 "$GITHUB_WORKSPACE/ci.log" > ci-tail.log; else echo "no ci.log produced" > ci-tail.log; fi
           echo "run ${{ github.run_id }} / commit ${{ github.sha }}" > RUN.txt
+          if [ -f "$GITHUB_WORKSPACE/ci.log" ]; then
+            grep -E '^e: ' "$GITHUB_WORKSPACE/ci.log" | sed -E 's#file://##; s#/home/runner/work/[^/]+/[^/]+/##' | sort -u | head -200 > errors.txt || true
+            awk '/What went wrong/{f=1} f{print} /\* Try:/{exit}' "$GITHUB_WORKSPACE/ci.log" | head -40 >> errors.txt || true
+          fi
+          [ -f errors.txt ] || echo "no errors captured" > errors.txt
           git init -q -b ci-logs
           git config user.name github-actions
           git config user.email actions@github.com

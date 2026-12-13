@@ -3,6 +3,7 @@ package com.nexus.launcher.data
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 data class CanvasPlacement(
     val packageName: String,
@@ -14,31 +15,95 @@ data class WidgetPlacement(
     val appWidgetId: Int,
     val x: Float,
     val y: Float,
+    val widthDp: Float = 160f,
+    val heightDp: Float = 110f,
 )
+
+/** One entry of the user's quick-access list ("Избранное"). The first six entries are mirrored in the Dock. */
+sealed interface FavEntry {
+    val key: String
+}
+
+data class FavApp(val packageName: String) : FavEntry {
+    override val key: String get() = "a:$packageName"
+}
+
+data class FavFolder(val id: String, val name: String, val packages: List<String>) : FavEntry {
+    override val key: String get() = "f:$id"
+}
+
+enum class GraphicsMode { MAXIMUM, BALANCED, SAVER }
 
 data class LauncherSettings(
     val keepLastPosition: Boolean = false,
     val minZoom: Float = 0.35f,
     val maxZoom: Float = 3.0f,
     val graphicsMode: GraphicsMode = GraphicsMode.MAXIMUM,
+    val glassOpacity: Float = 1.0f,
+    val blurIntensity: Float = 1.0f,
+    val highlightStrength: Float = 1.0f,
+    val cornerScale: Float = 1.0f,
+    val animationIntensity: Float = 1.0f,
+    val parallax: Boolean = true,
 )
 
-enum class GraphicsMode { MAXIMUM, BALANCED, SAVER }
+data class SavedCamera(val x: Float, val y: Float, val zoom: Float)
 
-class LauncherStore(context: Context) {
+class LauncherStore(private val context: Context) {
     private val prefs = context.getSharedPreferences("nexus_launcher", Context.MODE_PRIVATE)
 
-    fun loadFavorites(): List<String>? {
-        val raw = prefs.getString(KEY_FAVORITES, null) ?: return null
-        return runCatching {
-            val json = JSONArray(raw)
-            List(json.length()) { index -> json.getString(index) }
-        }.getOrDefault(emptyList())
+    // ---- Favorites (Dock = first six entries) -------------------------------------------------
+
+    fun loadFavorites(): List<FavEntry> = runCatching {
+        val json = JSONArray(prefs.getString(KEY_FAVORITES, "[]"))
+        val result = ArrayList<FavEntry>()
+        for (i in 0 until json.length()) {
+            val item = json.getJSONObject(i)
+            when (item.optString("t")) {
+                "app" -> result.add(FavApp(item.getString("p")))
+                "folder" -> {
+                    val arr = item.getJSONArray("p")
+                    result.add(
+                        FavFolder(
+                            id = item.getString("id"),
+                            name = item.optString("n", "Папка"),
+                            packages = List(arr.length()) { index -> arr.getString(index) },
+                        ),
+                    )
+                }
+            }
+        }
+        result as List<FavEntry>
+    }.getOrDefault(emptyList())
+
+    fun saveFavorites(entries: List<FavEntry>) {
+        val json = JSONArray()
+        entries.forEach { entry ->
+            when (entry) {
+                is FavApp -> json.put(JSONObject().put("t", "app").put("p", entry.packageName))
+                is FavFolder -> json.put(
+                    JSONObject().put("t", "folder").put("id", entry.id).put("n", entry.name)
+                        .put("p", JSONArray(entry.packages)),
+                )
+            }
+        }
+        prefs.edit().putString(KEY_FAVORITES, json.toString()).apply()
     }
 
-    fun saveFavorites(packages: List<String>) {
-        prefs.edit().putString(KEY_FAVORITES, JSONArray(packages).toString()).apply()
+    /** Packages the launcher has already seen. null means this is the very first start. */
+    fun loadKnownPackages(): Set<String>? {
+        val raw = prefs.getString(KEY_KNOWN, null) ?: return null
+        return runCatching {
+            val json = JSONArray(raw)
+            HashSet<String>().apply { for (i in 0 until json.length()) add(json.getString(i)) }
+        }.getOrNull()
     }
+
+    fun saveKnownPackages(packages: Set<String>) {
+        prefs.edit().putString(KEY_KNOWN, JSONArray(packages.toList()).toString()).apply()
+    }
+
+    // ---- Canvas -----------------------------------------------------------------------------------
 
     fun loadPlacements(): List<CanvasPlacement> = runCatching {
         val json = JSONArray(prefs.getString(KEY_PLACEMENTS, "[]"))
@@ -55,11 +120,13 @@ class LauncherStore(context: Context) {
     fun savePlacements(placements: List<CanvasPlacement>) {
         val json = JSONArray()
         placements.forEach { placement ->
-            json.put(JSONObject().apply {
-                put("package", placement.packageName)
-                put("x", placement.x.toDouble())
-                put("y", placement.y.toDouble())
-            })
+            json.put(
+                JSONObject().apply {
+                    put("package", placement.packageName)
+                    put("x", placement.x.toDouble())
+                    put("y", placement.y.toDouble())
+                },
+            )
         }
         prefs.edit().putString(KEY_PLACEMENTS, json.toString()).apply()
     }
@@ -72,6 +139,8 @@ class LauncherStore(context: Context) {
                 appWidgetId = item.getInt("id"),
                 x = item.getDouble("x").toFloat(),
                 y = item.getDouble("y").toFloat(),
+                widthDp = item.optDouble("w", 160.0).toFloat(),
+                heightDp = item.optDouble("h", 110.0).toFloat(),
             )
         }
     }.getOrDefault(emptyList())
@@ -79,14 +148,20 @@ class LauncherStore(context: Context) {
     fun saveWidgets(widgets: List<WidgetPlacement>) {
         val json = JSONArray()
         widgets.forEach { widget ->
-            json.put(JSONObject().apply {
-                put("id", widget.appWidgetId)
-                put("x", widget.x.toDouble())
-                put("y", widget.y.toDouble())
-            })
+            json.put(
+                JSONObject().apply {
+                    put("id", widget.appWidgetId)
+                    put("x", widget.x.toDouble())
+                    put("y", widget.y.toDouble())
+                    put("w", widget.widthDp.toDouble())
+                    put("h", widget.heightDp.toDouble())
+                },
+            )
         }
         prefs.edit().putString(KEY_WIDGETS, json.toString()).apply()
     }
+
+    // ---- Settings ---------------------------------------------------------------------------------
 
     fun loadSettings() = LauncherSettings(
         keepLastPosition = prefs.getBoolean(KEY_KEEP_POSITION, false),
@@ -95,6 +170,12 @@ class LauncherStore(context: Context) {
         graphicsMode = runCatching {
             GraphicsMode.valueOf(prefs.getString(KEY_GRAPHICS, GraphicsMode.MAXIMUM.name)!!)
         }.getOrDefault(GraphicsMode.MAXIMUM),
+        glassOpacity = prefs.getFloat(KEY_GLASS_OPACITY, 1f),
+        blurIntensity = prefs.getFloat(KEY_BLUR, 1f),
+        highlightStrength = prefs.getFloat(KEY_HIGHLIGHT, 1f),
+        cornerScale = prefs.getFloat(KEY_CORNER, 1f),
+        animationIntensity = prefs.getFloat(KEY_ANIM, 1f),
+        parallax = prefs.getBoolean(KEY_PARALLAX, true),
     )
 
     fun saveSettings(settings: LauncherSettings) {
@@ -103,23 +184,73 @@ class LauncherStore(context: Context) {
             .putFloat(KEY_MIN_ZOOM, settings.minZoom)
             .putFloat(KEY_MAX_ZOOM, settings.maxZoom)
             .putString(KEY_GRAPHICS, settings.graphicsMode.name)
+            .putFloat(KEY_GLASS_OPACITY, settings.glassOpacity)
+            .putFloat(KEY_BLUR, settings.blurIntensity)
+            .putFloat(KEY_HIGHLIGHT, settings.highlightStrength)
+            .putFloat(KEY_CORNER, settings.cornerScale)
+            .putFloat(KEY_ANIM, settings.animationIntensity)
+            .putBoolean(KEY_PARALLAX, settings.parallax)
             .apply()
     }
 
-    fun loadCamera(): Pair<Float, Float> = prefs.getFloat(KEY_CAMERA_X, 0f) to prefs.getFloat(KEY_CAMERA_Y, 0f)
-    fun saveCamera(x: Float, y: Float) {
-        prefs.edit().putFloat(KEY_CAMERA_X, x).putFloat(KEY_CAMERA_Y, y).apply()
+    // ---- Camera / wallpaper -----------------------------------------------------------------------
+
+    fun loadCamera(): SavedCamera = SavedCamera(
+        prefs.getFloat(KEY_CAMERA_X, 0f),
+        prefs.getFloat(KEY_CAMERA_Y, 0f),
+        prefs.getFloat(KEY_CAMERA_ZOOM, 1f),
+    )
+
+    fun saveCamera(x: Float, y: Float, zoom: Float) {
+        prefs.edit().putFloat(KEY_CAMERA_X, x).putFloat(KEY_CAMERA_Y, y).putFloat(KEY_CAMERA_ZOOM, zoom).apply()
+    }
+
+    fun wallpaperFile(): File = File(context.filesDir, "wallpaper.jpg")
+
+    fun loadWallpaperVersion(): Int = prefs.getInt(KEY_WALLPAPER_VERSION, 0)
+
+    fun saveWallpaperVersion(version: Int) {
+        prefs.edit().putInt(KEY_WALLPAPER_VERSION, version).apply()
     }
 
     companion object {
-        private const val KEY_FAVORITES = "favorites"
+        private const val KEY_FAVORITES = "favorites_v2"
+        private const val KEY_KNOWN = "known_packages"
         private const val KEY_PLACEMENTS = "placements"
         private const val KEY_WIDGETS = "widgets"
         private const val KEY_KEEP_POSITION = "keep_position"
         private const val KEY_MIN_ZOOM = "min_zoom"
         private const val KEY_MAX_ZOOM = "max_zoom"
         private const val KEY_GRAPHICS = "graphics_mode"
+        private const val KEY_GLASS_OPACITY = "glass_opacity"
+        private const val KEY_BLUR = "blur_intensity"
+        private const val KEY_HIGHLIGHT = "highlight_strength"
+        private const val KEY_CORNER = "corner_scale"
+        private const val KEY_ANIM = "animation_intensity"
+        private const val KEY_PARALLAX = "parallax"
         private const val KEY_CAMERA_X = "camera_x"
         private const val KEY_CAMERA_Y = "camera_y"
+        private const val KEY_CAMERA_ZOOM = "camera_zoom"
+        private const val KEY_WALLPAPER_VERSION = "wallpaper_version"
     }
+}
+
+/** Removes duplicates and uninstalled apps; folders with a single app dissolve, empty ones disappear. */
+fun normalizeFavorites(list: List<FavEntry>, installed: Set<String>): List<FavEntry> {
+    val seen = HashSet<String>()
+    val out = ArrayList<FavEntry>()
+    for (entry in list) {
+        when (entry) {
+            is FavApp -> if (entry.packageName in installed && seen.add(entry.packageName)) out.add(entry)
+            is FavFolder -> {
+                val kept = entry.packages.filter { it in installed && seen.add(it) }
+                when {
+                    kept.isEmpty() -> Unit
+                    kept.size == 1 -> out.add(FavApp(kept[0]))
+                    else -> out.add(entry.copy(packages = kept))
+                }
+            }
+        }
+    }
+    return out
 }
