@@ -32,6 +32,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -732,6 +733,32 @@ fun NexusLauncherApp(activity: MainActivity) {
 
     fun dragCancel() {
         drag.payload = null
+    }
+
+    LaunchedEffect(drawerOpen) {
+        if (!drawerOpen) searchText = ""
+    }
+
+    // While something is dragged near a screen edge, the canvas scrolls so it can be carried far away.
+    LaunchedEffect(drag.payload != null) {
+        if (drag.payload == null) return@LaunchedEffect
+        var last = withFrameNanos { it }
+        while (drag.payload != null) {
+            val now = withFrameNanos { it }
+            val dt = ((now - last) / 1_000_000_000f).coerceIn(0f, 0.05f)
+            last = now
+            val p = drag.pointer
+            val edge = 56f * density
+            val overDock = dockSlotAt(p) != null || overTrash(p)
+            if (!overDock && viewport.width > 0) {
+                var vx = 0f
+                var vy = 0f
+                if (p.x < edge) vx = 560f * (1f - p.x / edge).coerceIn(0f, 1f)
+                if (p.x > viewport.width - edge) vx = -560f * (1f - (viewport.width - p.x) / edge).coerceIn(0f, 1f)
+                if (p.y < edge + 40f * density) vy = 560f * (1f - p.y / (edge + 40f * density)).coerceIn(0f, 1f)
+                if (vx != 0f || vy != 0f) camera.panBy(vx * dt, vy * dt)
+            }
+        }
     }
 
     // ---- Appearance ----------------------------------------------------------------------------------

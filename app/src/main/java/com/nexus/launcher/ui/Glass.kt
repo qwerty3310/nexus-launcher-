@@ -205,8 +205,9 @@ internal fun TiltEffect(light: LightState, enabled: Boolean) {
             override fun onSensorChanged(event: SensorEvent) {
                 val tx = (-event.values[0] / 9.81f).coerceIn(-1f, 1f)
                 val ty = (event.values[1] / 9.81f).coerceIn(-1f, 1f)
-                light.tiltX += (tx - light.tiltX) * 0.07f
-                light.tiltY += (ty - light.tiltY) * 0.07f
+                // Dead zone: while the phone is steady nothing changes, so nothing is redrawn.
+                if (kotlin.math.abs(tx - light.tiltX) > 0.04f) light.tiltX += (tx - light.tiltX) * 0.18f
+                if (kotlin.math.abs(ty - light.tiltY) > 0.04f) light.tiltY += (ty - light.tiltY) * 0.18f
             }
 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
