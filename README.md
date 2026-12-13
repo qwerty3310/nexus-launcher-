@@ -39,7 +39,7 @@ This is an early source prototype, not a finished production launcher.
 Requirements:
 
 - JDK 17 or newer.
-- Android SDK Platform 37 and Android Build Tools 36.0.0.
+- Android SDK Platform 37.2 (compileSdk 37.2) and Android Build Tools 36.0.0 or newer.
 - Android Gradle Plugin 9.5.0 / Gradle 9.6.0. The included `gradlew` and `gradlew.bat` bootstrap the pinned Gradle distribution on first use.
 - A current Android Studio release capable of opening AGP 9.5 projects.
 
@@ -64,5 +64,5 @@ After installing, open Android Settings → Apps → Default apps → Home app a
 - Application ID: `com.nexus.launcher`
 - Version: `0.1.0-alpha`
 - Minimum Android API: 29
-- Compile SDK: 37
+- Compile SDK: 37.2
 - Target SDK: 36
