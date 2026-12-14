@@ -64,9 +64,9 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.tanh
 
-internal fun canvasIconBox(zoom: Float) = (52f * zoom).coerceIn(38f, 72f)
-internal fun canvasCellWidth(zoom: Float) = (78f * zoom).coerceIn(54f, 112f)
-internal fun canvasLabelSize(zoom: Float) = (10f * zoom).coerceIn(8f, 12f)
+internal fun canvasIconBox(zoom: Float) = (52f * zoom).coerceIn(28f, 72f)
+internal fun canvasCellWidth(zoom: Float) = (78f * zoom).coerceIn(38f, 112f)
+internal fun canvasLabelSize(zoom: Float) = (10f * zoom).coerceIn(6.5f, 12f)
 internal fun canvasCellHeight(zoom: Float) = canvasIconBox(zoom) + 4f + canvasLabelSize(zoom) * 1.3f
 
 private sealed interface CanvasHit {
@@ -539,7 +539,7 @@ private fun CanvasAppIcon(app: LauncherApp, zoom: Float, picked: Boolean) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            Modifier.size(canvasIconBox(zoom).dp).liquidGlass(17.dp, 1f).padding(6.dp),
+            Modifier.size(canvasIconBox(zoom).dp).liquidGlass(17.dp, 1f).padding((canvasIconBox(zoom) * 0.115f).dp),
             contentAlignment = Alignment.Center,
         ) {
             Image(app.icon, null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)

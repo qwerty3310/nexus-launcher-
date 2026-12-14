@@ -6,6 +6,7 @@ Tested build target: Infinix GT 30 Pro (Android 15, XOS), minSdk 29.
 ## What works
 
 - **Infinite canvas**: one-finger pan with inertia, two-finger pinch zoom, double-tap on empty space returns to the centre.
+- **Desktop grid**: icons snap to the centre of a free cell (96×104 dp), widgets align their edges to the grid lines and resize in whole cells. The target cell is highlighted while dragging. Snapping and the visible grid can be switched off in settings; *Edit menu → Snap icons to grid* tidies everything at once.
 - **Dock = Favorites**: six slots, empty on the first start. The first six entries of the Favorites list are the Dock. Apps installed later are added automatically (Dock first, then the list).
 - **Panel** (swipe up on the Dock): *Favorites* and *All apps*. Swipe right-to-left switches Favorites → All apps, left-to-right goes back. Swipe down (at the top of the list or on the header) closes it.
 - **Touch handling**: a finger that moves is never a long press; a touch that only stops a scrolling list does nothing. Long press without movement opens the action menu on release, long press with movement drags the icon.
@@ -21,7 +22,7 @@ Tested build target: Infinix GT 30 Pro (Android 15, XOS), minSdk 29.
 
 ## Known limits
 
-- Icons are placed freely; there is no automatic collision handling while dragging.
+- With snapping turned off, icons are placed freely and may overlap.
 - Widgets that are static do not start a pan when touched (the widget owns the touch); pan from empty space.
 - APK sharing copies the base APK only; split-APK apps may not install from it.
 - The debug APK is signed with the key in `app/debug.keystore`. That key is public, so use it for testing only.
