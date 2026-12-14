@@ -78,7 +78,6 @@ internal fun DragGhost(drag: DragState, appsByPkg: Map<String, LauncherApp>) {
                 scaleX = 1.14f
                 scaleY = 1.14f
             }
-            .background(Color.White.copy(alpha = 0.10f), CircleShape)
             .padding(6.dp),
     ) {
         when (payload) {

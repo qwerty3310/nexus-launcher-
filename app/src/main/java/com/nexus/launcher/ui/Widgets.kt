@@ -238,8 +238,6 @@ internal fun WidgetItem(
                 translationY = viewport.height / 2f + camera.y + placement.y * density * z -
                     placement.heightDp * density / 2f
             }
-            .liquidGlass(16.dp, 1f, blur = false)
-            .padding(5.dp),
     ) {
         AndroidView(
             factory = { ctx ->

@@ -574,10 +574,8 @@ private fun CanvasAppIcon(app: LauncherApp, v: Float, picked: Boolean) {
             },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            Modifier.size(box.dp).liquidGlass((17f * v).coerceAtLeast(6f).dp, 1f).padding((box * 0.115f).dp),
-            contentAlignment = Alignment.Center,
-        ) {
+        // No glass tile behind the icon: the icon itself fills the space the tile used to take.
+        Box(Modifier.size(box.dp), contentAlignment = Alignment.Center) {
             Image(app.icon, null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         }
         if (canvasLabelVisible(v)) {
