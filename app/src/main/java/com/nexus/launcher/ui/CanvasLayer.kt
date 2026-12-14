@@ -446,6 +446,23 @@ internal fun CanvasLayer(
             }
         }
 
+        if (placements.isEmpty() && widgets.isEmpty()) {
+            Column(
+                Modifier.align(Alignment.Center).padding(horizontal = 44.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Рабочее пространство пусто", color = GlassText.copy(alpha = 0.85f), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    "Потяните Dock вверх, чтобы открыть приложения. Зажмите пустое место, чтобы добавить виджеты, ярлыки и обои.",
+                    color = MutedText.copy(alpha = 0.75f),
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center,
+                    lineHeight = 16.sp,
+                )
+            }
+        }
+
         ZoomLabel(camera, Modifier.align(Alignment.TopEnd).padding(top = 62.dp, end = 22.dp))
     }
 }

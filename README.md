@@ -1,68 +1,41 @@
-# NEXUS Launcher — alpha 0.1.0
+# NEXUS Launcher — alpha 0.2.0
 
-NEXUS is an Android home-screen launcher prototype built around an infinite, pannable desktop and a Liquid Glass-inspired interface.
+NEXUS is an Android home-screen launcher built around an infinite, pannable desktop and a Liquid Glass-inspired interface.
+Tested build target: Infinix GT 30 Pro (Android 15, XOS), minSdk 29.
 
-## Current prototype
+## What works
 
-Implemented in source:
+- **Infinite canvas**: one-finger pan with inertia, two-finger pinch zoom, double-tap on empty space returns to the centre.
+- **Dock = Favorites**: six slots, empty on the first start. The first six entries of the Favorites list are the Dock. Apps installed later are added automatically (Dock first, then the list).
+- **Panel** (swipe up on the Dock): *Favorites* and *All apps*. Swipe right-to-left switches Favorites → All apps, left-to-right goes back. Swipe down (at the top of the list or on the header) closes it.
+- **Touch handling**: a finger that moves is never a long press; a touch that only stops a scrolling list does nothing. Long press without movement opens the action menu on release, long press with movement drags the icon.
+- **Drag and drop**: canvas ⇄ Dock ⇄ panel, drag to the trash to remove a shortcut (never uninstalls), edge auto-scroll while dragging.
+- **Folders** in Favorites (create / edit / dissolve from the app menu); folders can sit in the Dock.
+- **Modal windows**: while a window or sheet is open, nothing underneath can be touched.
+- **Widgets**: own picker listing every widget provider of every profile, proper bind and configure flow, move / resize / remove on the canvas (long-press a widget).
+- **Wallpaper** from the gallery with parallax, default animated gradient otherwise.
+- **Sorting**: name, APK size, install date, update date, last launch and launch frequency (the last two need Android's *Usage access*; without it the launcher explains why instead of showing invented data).
+- **Liquid Glass**: real backdrop blur (Android 12+), tint, moving specular sheen driven by phone tilt and camera movement, adjustable transparency / blur / highlights / corner radius / animation strength, three graphics modes (maximum, balanced, power saver).
+- Edit menu on long press of empty space: add app, add widget, wallpaper, overview of the whole space, centre camera, snap icons to a grid, settings.
+- Home button closes every window.
 
-- Android `HOME` intent filter, so Android can offer NEXUS as the default home app.
-- Infinite canvas with one-finger panning and two-finger pinch zoom.
-- Double-tap on empty desktop space resets the camera to the centre.
-- Six-slot bottom Dock, fixed to the screen; swipe upward on the Dock opens the launcher panel.
-- The first six entries in the saved shortcuts list mirror the six Dock positions.
-- The panel has a four-column shortcut grid and a separate All Apps mode, switched by a right swipe with a fade/scale replacement animation.
-- Search plus sorting by name, APK file size, installation date and update date; reverse-order toggle.
-- New launcher-visible apps are reconciled into the shortcuts list when NEXUS resumes.
-- Long-press drag from the panel to the Dock moves an app to the front of the Dock order; drag to the trash target removes a shortcut from Favorites without uninstalling the app.
-- Long-press app actions: place on canvas, pin to Dock, remove from Favorites, open Android app info, uninstall through Android's system confirmation, and share the base APK through FileProvider.
-- Native Android widget picker and `AppWidgetHost` rendering path; widget IDs and canvas positions are persisted.
-- Settings for min/max canvas zoom, returning to the last camera position, and graphics intensity presets.
-- Persistent shortcut order, desktop icon positions, widget IDs and launcher settings.
+## Known limits
 
-## Important alpha limitations
-
-This is an early source prototype, not a finished production launcher.
-
-- The glass surfaces currently use translucent gradients, highlights and shadows. True real-time backdrop blur/refraction is not yet implemented.
-- The graphics preset changes the glass intensity, but it does not yet implement a full GPU quality governor.
-- The camera currently pans directly; inertial fling/decay is not yet implemented.
-- Apps can be placed on the canvas from their action sheet. Dragging directly from the app panel onto the canvas is not implemented yet.
-- Dock drop-to-pin is implemented; direct item-to-item reordering within Dock still needs polish.
-- The system widget host and picker are wired, but interactive widget move/resize handles and removal controls are not yet implemented.
-- Wallpaper picker and wallpaper parallax are not yet implemented.
-- APK sharing copies the base APK. Some modern apps are split packages and require additional split APKs, so a shared base APK may not be independently installable.
-- The project has not yet been compiled in an Android SDK environment or tested on an Infinix GT 30 Pro.
+- Icons are placed freely; there is no automatic collision handling while dragging.
+- Widgets that are static do not start a pan when touched (the widget owns the touch); pan from empty space.
+- APK sharing copies the base APK only; split-APK apps may not install from it.
+- The debug APK is signed with the key in `app/debug.keystore`. That key is public, so use it for testing only.
 
 ## Build
 
-Requirements:
-
-- JDK 17 or newer.
-- Android SDK Platform 37.2 (compileSdk 37.2) and Android Build Tools 36.0.0 or newer.
-- Android Gradle Plugin 9.5.0 / Gradle 9.6.0. The included `gradlew` and `gradlew.bat` bootstrap the pinned Gradle distribution on first use.
-- A current Android Studio release capable of opening AGP 9.5 projects.
-
-From the project directory:
+Requirements: JDK 17+, Android SDK Platform 37.2 and Build Tools 36.0.0+, a current Android Studio that opens AGP 9.5 projects.
 
 ```bash
 ./gradlew :app:assembleDebug
 ```
 
-On Windows:
+Output: `app/build/outputs/apk/debug/app-debug.apk`.
 
-```bat
-gradlew.bat :app:assembleDebug
-```
+Every push to `main` is also built by GitHub Actions (`.github/workflows/build-apk.yml`); the newest APK is published under *Releases → build-latest*.
 
-The debug APK, once built, will be at `app/build/outputs/apk/debug/app-debug.apk`.
-
-After installing, open Android Settings → Apps → Default apps → Home app and select **NEXUS Launcher**. Exact labels can vary by XOS version.
-
-## Project identity
-
-- Application ID: `com.nexus.launcher`
-- Version: `0.1.0-alpha`
-- Minimum Android API: 29
-- Compile SDK: 37.2
-- Target SDK: 36
+After installing, choose **NEXUS Launcher** in Android Settings → Apps → Default apps → Home app.
