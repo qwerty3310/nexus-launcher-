@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -29,10 +30,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEvent
@@ -131,6 +135,8 @@ internal fun CanvasLayer(
     onWidgetMove: (Int, Float, Float) -> Unit,
     onWidgetResize: (Int, Float, Float) -> Unit,
     onWidgetRemove: (Int) -> Unit,
+    onWidgetGestureEnd: (Int) -> Unit,
+    dropHighlight: State<Offset?>,
     onLaunch: (LauncherApp) -> Unit,
     onItemMenu: (LauncherApp) -> Unit,
     onItemDragStart: (LauncherApp, Offset) -> Unit,
@@ -376,21 +382,65 @@ internal fun CanvasLayer(
                 }
             },
     ) {
-        // Faint dot grid
+        // Grid (cell borders at half steps, so icons sit in the middle of a cell) or the decorative dots.
         Canvas(Modifier.fillMaxSize()) {
             val z = camera.zoom
-            val step = (58.dp.toPx() * z).coerceAtLeast(28.dp.toPx())
-            val dotRadius = (1.1.dp.toPx() * z).coerceIn(0.6.dp.toPx(), 1.5.dp.toPx())
-            val startX = ((camera.x + size.width / 2f) % step + step) % step
-            val startY = ((camera.y + size.height / 2f) % step + step) % step
-            var x = startX
-            while (x < size.width) {
-                var y = startY
-                while (y < size.height) {
-                    drawCircle(Color.White.copy(alpha = 0.12f), radius = dotRadius, center = Offset(x, y))
-                    y += step
+            if (settings.showGrid) {
+                val stepX = GRID_X * dens * z
+                val stepY = GRID_Y * dens * z
+                if (stepX >= 20.dp.toPx() && stepY >= 20.dp.toPx()) {
+                    val cx = size.width / 2f + camera.x
+                    val cy = size.height / 2f + camera.y
+                    val firstX = (((cx - stepX / 2f) % stepX) + stepX) % stepX
+                    val firstY = (((cy - stepY / 2f) % stepY) + stepY) % stepY
+                    val lineColor = Color.White.copy(alpha = 0.07f)
+                    val lineWidth = 1.dp.toPx()
+                    var x = firstX
+                    while (x <= size.width) {
+                        drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = lineWidth)
+                        x += stepX
+                    }
+                    var y = firstY
+                    while (y <= size.height) {
+                        drawLine(lineColor, Offset(0f, y), Offset(size.width, y), strokeWidth = lineWidth)
+                        y += stepY
+                    }
+                    val dotColor = Color.White.copy(alpha = 0.20f)
+                    val dotRadius = 1.6.dp.toPx()
+                    var gx = firstX
+                    while (gx <= size.width) {
+                        var gy = firstY
+                        while (gy <= size.height) {
+                            drawCircle(dotColor, radius = dotRadius, center = Offset(gx, gy))
+                            gy += stepY
+                        }
+                        gx += stepX
+                    }
                 }
-                x += step
+            } else {
+                val step = (58.dp.toPx() * z).coerceAtLeast(28.dp.toPx())
+                val dotRadius = (1.1.dp.toPx() * z).coerceIn(0.6.dp.toPx(), 1.5.dp.toPx())
+                val startX = ((camera.x + size.width / 2f) % step + step) % step
+                val startY = ((camera.y + size.height / 2f) % step + step) % step
+                var x = startX
+                while (x < size.width) {
+                    var y = startY
+                    while (y < size.height) {
+                        drawCircle(Color.White.copy(alpha = 0.12f), radius = dotRadius, center = Offset(x, y))
+                        y += step
+                    }
+                    x += step
+                }
+            }
+            val target = dropHighlight.value
+            if (target != null) {
+                val cellW = GRID_X * dens * z
+                val cellH = GRID_Y * dens * z
+                val left = size.width / 2f + camera.x + target.x * dens * z - cellW / 2f + 4.dp.toPx()
+                val top = size.height / 2f + camera.y + target.y * dens * z - cellH / 2f + 4.dp.toPx()
+                val boxSize = Size(cellW - 8.dp.toPx(), cellH - 8.dp.toPx())
+                drawRoundRect(Cyan.copy(alpha = 0.14f), Offset(left, top), boxSize, CornerRadius(16.dp.toPx()))
+                drawRoundRect(Cyan.copy(alpha = 0.70f), Offset(left, top), boxSize, CornerRadius(16.dp.toPx()), style = Stroke(2.dp.toPx()))
             }
         }
 
@@ -418,6 +468,7 @@ internal fun CanvasLayer(
                         onLongPress = { onSelectWidget(widget.appWidgetId) },
                         onMove = { dx, dy -> onWidgetMove(widget.appWidgetId, dx, dy) },
                         onResize = { dw, dh -> onWidgetResize(widget.appWidgetId, dw, dh) },
+                        onGestureEnd = { onWidgetGestureEnd(widget.appWidgetId) },
                         onRemove = { onWidgetRemove(widget.appWidgetId) },
                         onDone = { onSelectWidget(null) },
                     )

@@ -501,6 +501,21 @@ internal fun SettingsSheet(
         Text("Максимальный масштаб: ${(settings.maxZoom * 100).roundToInt()}%", color = GlassText, fontSize = 13.sp)
         Slider(settings.maxZoom, { value -> onSettingsChange(settings.copy(maxZoom = value.coerceAtLeast(settings.minZoom + 0.1f))) }, valueRange = 1.5f..5f)
         HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Привязка к сетке", color = GlassText, fontWeight = FontWeight.Medium)
+                Text("Ярлыки и виджеты встают в ячейки при перемещении", color = MutedText, fontSize = 11.sp)
+            }
+            Switch(settings.gridSnap, { onSettingsChange(settings.copy(gridSnap = it)) })
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Показывать сетку", color = GlassText, fontWeight = FontWeight.Medium)
+                Text("Тонкая разметка ячеек на рабочем столе", color = MutedText, fontSize = 11.sp)
+            }
+            Switch(settings.showGrid, { onSettingsChange(settings.copy(showGrid = it)) })
+        }
+        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
         Text("Качество эффектов", color = GlassText, fontWeight = FontWeight.Medium)
         GraphicsMode.entries.forEach { mode ->
             val title = when (mode) {

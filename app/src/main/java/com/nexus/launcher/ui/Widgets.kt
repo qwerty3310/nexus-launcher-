@@ -219,6 +219,7 @@ internal fun WidgetItem(
     onLongPress: () -> Unit,
     onMove: (Float, Float) -> Unit,
     onResize: (Float, Float) -> Unit,
+    onGestureEnd: () -> Unit,
     onRemove: () -> Unit,
     onDone: () -> Unit,
 ) {
@@ -253,6 +254,7 @@ internal fun WidgetItem(
                 zoom = camera.zoom,
                 onMove = onMove,
                 onResize = onResize,
+                onGestureEnd = onGestureEnd,
                 onRemove = onRemove,
                 onDone = onDone,
             )
@@ -265,6 +267,7 @@ private fun WidgetEditOverlay(
     zoom: Float,
     onMove: (Float, Float) -> Unit,
     onResize: (Float, Float) -> Unit,
+    onGestureEnd: () -> Unit,
     onRemove: () -> Unit,
     onDone: () -> Unit,
 ) {
@@ -278,7 +281,7 @@ private fun WidgetEditOverlay(
             .background(Color.Black.copy(alpha = 0.22f))
             .border(2.dp, Cyan, shape)
             .pointerInput(Unit) {
-                detectDragGestures { change, drag ->
+                detectDragGestures(onDragEnd = { onGestureEnd() }, onDragCancel = { onGestureEnd() }) { change, drag ->
                     change.consume()
                     onMove(drag.x / density, drag.y / density)
                 }
@@ -332,7 +335,7 @@ private fun WidgetEditOverlay(
                 .background(Color.White.copy(alpha = 0.92f))
                 .border(2.dp, Cyan, CircleShape)
                 .pointerInput(Unit) {
-                    detectDragGestures { change, drag ->
+                    detectDragGestures(onDragEnd = { onGestureEnd() }, onDragCancel = { onGestureEnd() }) { change, drag ->
                         change.consume()
                         onResize(drag.x / density, drag.y / density)
                     }

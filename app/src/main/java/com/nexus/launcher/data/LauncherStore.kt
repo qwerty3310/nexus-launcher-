@@ -45,6 +45,8 @@ data class LauncherSettings(
     val cornerScale: Float = 1.0f,
     val animationIntensity: Float = 1.0f,
     val parallax: Boolean = true,
+    val gridSnap: Boolean = true,
+    val showGrid: Boolean = true,
 )
 
 data class SavedCamera(val x: Float, val y: Float, val zoom: Float)
@@ -176,6 +178,8 @@ class LauncherStore(private val context: Context) {
         cornerScale = prefs.getFloat(KEY_CORNER, 1f),
         animationIntensity = prefs.getFloat(KEY_ANIM, 1f),
         parallax = prefs.getBoolean(KEY_PARALLAX, true),
+        gridSnap = prefs.getBoolean(KEY_GRID_SNAP, true),
+        showGrid = prefs.getBoolean(KEY_SHOW_GRID, true),
     )
 
     fun saveSettings(settings: LauncherSettings) {
@@ -190,6 +194,8 @@ class LauncherStore(private val context: Context) {
             .putFloat(KEY_CORNER, settings.cornerScale)
             .putFloat(KEY_ANIM, settings.animationIntensity)
             .putBoolean(KEY_PARALLAX, settings.parallax)
+            .putBoolean(KEY_GRID_SNAP, settings.gridSnap)
+            .putBoolean(KEY_SHOW_GRID, settings.showGrid)
             .apply()
     }
 
@@ -228,6 +234,8 @@ class LauncherStore(private val context: Context) {
         private const val KEY_CORNER = "corner_scale"
         private const val KEY_ANIM = "animation_intensity"
         private const val KEY_PARALLAX = "parallax"
+        private const val KEY_GRID_SNAP = "grid_snap"
+        private const val KEY_SHOW_GRID = "show_grid"
         private const val KEY_CAMERA_X = "camera_x"
         private const val KEY_CAMERA_Y = "camera_y"
         private const val KEY_CAMERA_ZOOM = "camera_zoom"
