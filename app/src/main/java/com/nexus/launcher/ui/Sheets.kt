@@ -200,12 +200,14 @@ internal data class AppMenuState(
     val hasFolders: Boolean,
     val favoritesCount: Int,
     val favoriteIndex: Int,
+    val canvasSize: Int?,
 )
 
 internal class AppMenuActions(
     val onOpen: () -> Unit,
     val onPlace: () -> Unit,
     val onRemoveFromCanvas: () -> Unit,
+    val onCanvasSize: (Int) -> Unit,
     val onAddFavorite: () -> Unit,
     val onRemoveFavorite: () -> Unit,
     val onPinDock: () -> Unit,
@@ -228,6 +230,7 @@ internal fun AppActionsSheet(state: AppMenuState, actions: AppMenuActions, onDis
         } else {
             SheetAction(Icons.Rounded.Home, "Разместить на рабочем столе", "Добавить ярлык на бесконечный холст", actions.onPlace)
         }
+        if (state.canvasSize != null) SizeChips(state.canvasSize, actions.onCanvasSize)
         HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
         if (!state.inFavorites && state.folderId == null) {
             SheetAction(Icons.Rounded.Add, "Добавить в Избранное", "Новые ярлыки появятся в конце списка", actions.onAddFavorite)
@@ -251,6 +254,30 @@ internal fun AppActionsSheet(state: AppMenuState, actions: AppMenuActions, onDis
         SheetAction(Icons.Rounded.Info, "О приложении", "Открыть системные сведения Android", actions.onInfo)
         SheetAction(Icons.Rounded.Delete, "Удалить", "Удалить приложение с устройства", actions.onUninstall, danger = true)
         SheetAction(Icons.Rounded.Share, "Поделиться APK", "Передать установочный файл", actions.onShare)
+    }
+}
+
+@Composable
+private fun SizeChips(current: Int, onSelect: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Размер ярлыка на столе", color = GlassText, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(2, 3, 4).forEach { n ->
+                val selected = n == current
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (selected) Cyan else Color.White.copy(alpha = 0.10f))
+                        .clickable { onSelect(n) }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("$n×$n", color = if (selected) Night else GlassText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                }
+            }
+        }
+        Text("Обычный размер: 4×4 ячейки сетки, наименьший: 2×2", color = MutedText, fontSize = 10.sp)
     }
 }
 
@@ -504,14 +531,14 @@ internal fun SettingsSheet(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Привязка к сетке", color = GlassText, fontWeight = FontWeight.Medium)
-                Text("Ярлыки и виджеты встают в ячейки при перемещении", color = MutedText, fontSize = 11.sp)
+                Text("Ярлыки (4×4 … 2×2 ячейки) и виджеты встают в ячейки мелкой сетки", color = MutedText, fontSize = 11.sp)
             }
             Switch(settings.gridSnap, { onSettingsChange(settings.copy(gridSnap = it)) })
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Показывать сетку", color = GlassText, fontWeight = FontWeight.Medium)
-                Text("Тонкая разметка ячеек на рабочем столе", color = MutedText, fontSize = 11.sp)
+                Text("Показывать сетку при перемещении", color = GlassText, fontWeight = FontWeight.Medium)
+                Text("Разметка появляется, пока вы двигаете ярлык или виджет", color = MutedText, fontSize = 11.sp)
             }
             Switch(settings.showGrid, { onSettingsChange(settings.copy(showGrid = it)) })
         }

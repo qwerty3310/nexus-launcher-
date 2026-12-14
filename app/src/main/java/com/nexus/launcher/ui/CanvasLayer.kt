@@ -3,6 +3,8 @@ package com.nexus.launcher.ui
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
 import android.os.SystemClock
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -61,13 +63,25 @@ import com.nexus.launcher.data.LauncherApp
 import com.nexus.launcher.data.LauncherSettings
 import com.nexus.launcher.data.WidgetPlacement
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.tanh
 
-internal fun canvasIconBox(zoom: Float) = (52f * zoom).coerceIn(28f, 72f)
-internal fun canvasCellWidth(zoom: Float) = (78f * zoom).coerceIn(38f, 112f)
-internal fun canvasLabelSize(zoom: Float) = (10f * zoom).coerceIn(6.5f, 12f)
-internal fun canvasCellHeight(zoom: Float) = canvasIconBox(zoom) + 4f + canvasLabelSize(zoom) * 1.3f
+/**
+ * Visual scale of a shortcut: camera zoom (limited, so bitmaps stay sharp) times its footprint on the grid.
+ * 4x4 cells = 1.0 (the normal size), 3x3 = 0.75, 2x2 = 0.5.
+ */
+internal fun iconScale(zoom: Float, sizeCells: Int): Float =
+    zoom.coerceIn(0.2f, 1.4f) * (sizeCells / ICON_CELLS.toFloat())
+
+internal fun canvasIconBox(v: Float) = 52f * v
+internal fun canvasCellWidth(v: Float) = 78f * v
+internal fun canvasLabelSize(v: Float) = 10f * v
+internal fun canvasLabelVisible(v: Float) = canvasLabelSize(v) >= 6f
+internal fun canvasCellHeight(v: Float) =
+    canvasIconBox(v) + if (canvasLabelVisible(v)) 4f * v + canvasLabelSize(v) * 1.3f else 0f
 
 private sealed interface CanvasHit {
     class Icon(val app: LauncherApp) : CanvasHit
@@ -136,7 +150,8 @@ internal fun CanvasLayer(
     onWidgetResize: (Int, Float, Float) -> Unit,
     onWidgetRemove: (Int) -> Unit,
     onWidgetGestureEnd: (Int) -> Unit,
-    dropHighlight: State<Offset?>,
+    dropHighlight: State<DropTarget?>,
+    gridVisible: Boolean,
     onLaunch: (LauncherApp) -> Unit,
     onItemMenu: (LauncherApp) -> Unit,
     onItemDragStart: (LauncherApp, Offset) -> Unit,
@@ -169,6 +184,10 @@ internal fun CanvasLayer(
     val cbBlankLong by rememberUpdatedState(onBlankLongPress)
     val cbDoubleTap by rememberUpdatedState(onDoubleTapBlank)
 
+    // The grid is only shown while something is being moved (dragging an icon, editing a widget).
+    val gridOn = settings.showGrid && (gridVisible || pickedPackage != null)
+    val gridAlpha by animateFloatAsState(if (gridOn) 1f else 0f, tween(160), label = "grid")
+
     Box(
         modifier
             .fillMaxSize()
@@ -198,10 +217,11 @@ internal fun CanvasLayer(
                     val z = camera.zoom
                     val cx = viewport.width / 2f + camera.x
                     val cy = viewport.height / 2f + camera.y
-                    val cellW = canvasCellWidth(z) * dens
-                    val cellH = canvasCellHeight(z) * dens
                     for (pl in curPlacements.asReversed()) {
                         val app = curApps[pl.packageName] ?: continue
+                        val v = iconScale(z, pl.sizeCells)
+                        val cellW = max(canvasCellWidth(v) * dens, 36f * dens)
+                        val cellH = max(canvasCellHeight(v) * dens, 36f * dens)
                         val sx = cx + pl.x * dens * z
                         val sy = cy + pl.y * dens * z
                         if (abs(pos.x - sx) <= cellW / 2f && abs(pos.y - sy) <= cellH / 2f) return CanvasHit.Icon(app)
@@ -382,42 +402,12 @@ internal fun CanvasLayer(
                 }
             },
     ) {
-        // Grid (cell borders at half steps, so icons sit in the middle of a cell) or the decorative dots.
+        // Fine grid: visible only while something is being moved. Decorative dots otherwise.
         Canvas(Modifier.fillMaxSize()) {
             val z = camera.zoom
-            if (settings.showGrid) {
-                val stepX = GRID_X * dens * z
-                val stepY = GRID_Y * dens * z
-                if (stepX >= 20.dp.toPx() && stepY >= 20.dp.toPx()) {
-                    val cx = size.width / 2f + camera.x
-                    val cy = size.height / 2f + camera.y
-                    val firstX = (((cx - stepX / 2f) % stepX) + stepX) % stepX
-                    val firstY = (((cy - stepY / 2f) % stepY) + stepY) % stepY
-                    val lineColor = Color.White.copy(alpha = 0.07f)
-                    val lineWidth = 1.dp.toPx()
-                    var x = firstX
-                    while (x <= size.width) {
-                        drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = lineWidth)
-                        x += stepX
-                    }
-                    var y = firstY
-                    while (y <= size.height) {
-                        drawLine(lineColor, Offset(0f, y), Offset(size.width, y), strokeWidth = lineWidth)
-                        y += stepY
-                    }
-                    val dotColor = Color.White.copy(alpha = 0.20f)
-                    val dotRadius = 1.6.dp.toPx()
-                    var gx = firstX
-                    while (gx <= size.width) {
-                        var gy = firstY
-                        while (gy <= size.height) {
-                            drawCircle(dotColor, radius = dotRadius, center = Offset(gx, gy))
-                            gy += stepY
-                        }
-                        gx += stepX
-                    }
-                }
-            } else {
+            val gridA = gridAlpha
+            val dotsA = 1f - gridA
+            if (dotsA > 0.02f) {
                 val step = (58.dp.toPx() * z).coerceAtLeast(28.dp.toPx())
                 val dotRadius = (1.1.dp.toPx() * z).coerceIn(0.6.dp.toPx(), 1.5.dp.toPx())
                 val startX = ((camera.x + size.width / 2f) % step + step) % step
@@ -426,21 +416,66 @@ internal fun CanvasLayer(
                 while (x < size.width) {
                     var y = startY
                     while (y < size.height) {
-                        drawCircle(Color.White.copy(alpha = 0.12f), radius = dotRadius, center = Offset(x, y))
+                        drawCircle(Color.White.copy(alpha = 0.12f * dotsA), radius = dotRadius, center = Offset(x, y))
                         y += step
                     }
                     x += step
                 }
             }
+            if (gridA > 0.02f) {
+                val unitX = CELL_X * dens * z
+                val unitY = CELL_Y * dens * z
+                val minor = unitX >= 8.dp.toPx() && unitY >= 8.dp.toPx()
+                val originX = size.width / 2f + camera.x
+                val originY = size.height / 2f + camera.y
+                val iMin = floor(-originX / unitX).toInt() - 1
+                val iMax = ceil((size.width - originX) / unitX).toInt() + 1
+                val jMin = floor(-originY / unitY).toInt() - 1
+                val jMax = ceil((size.height - originY) / unitY).toInt() + 1
+                val minorColor = Color.White.copy(alpha = 0.055f * gridA)
+                val majorColor = Color.White.copy(alpha = 0.14f * gridA)
+                // Every 4th line (the borders of a normal 4x4-cell shortcut) is drawn stronger.
+                for (i in iMin..iMax) {
+                    val major = ((i - 2) % 4 + 4) % 4 == 0
+                    if (!major && !minor) continue
+                    val sx = originX + i * unitX
+                    drawLine(
+                        if (major) majorColor else minorColor,
+                        Offset(sx, 0f),
+                        Offset(sx, size.height),
+                        strokeWidth = if (major) 1.3.dp.toPx() else 0.8.dp.toPx(),
+                    )
+                }
+                for (j in jMin..jMax) {
+                    val major = ((j - 2) % 4 + 4) % 4 == 0
+                    if (!major && !minor) continue
+                    val sy = originY + j * unitY
+                    drawLine(
+                        if (major) majorColor else minorColor,
+                        Offset(0f, sy),
+                        Offset(size.width, sy),
+                        strokeWidth = if (major) 1.3.dp.toPx() else 0.8.dp.toPx(),
+                    )
+                }
+                val dotColor = Color.White.copy(alpha = 0.24f * gridA)
+                for (i in iMin..iMax) {
+                    if (((i - 2) % 4 + 4) % 4 != 0) continue
+                    for (j in jMin..jMax) {
+                        if (((j - 2) % 4 + 4) % 4 != 0) continue
+                        drawCircle(dotColor, 1.8.dp.toPx(), Offset(originX + i * unitX, originY + j * unitY))
+                    }
+                }
+            }
             val target = dropHighlight.value
             if (target != null) {
-                val cellW = GRID_X * dens * z
-                val cellH = GRID_Y * dens * z
-                val left = size.width / 2f + camera.x + target.x * dens * z - cellW / 2f + 4.dp.toPx()
-                val top = size.height / 2f + camera.y + target.y * dens * z - cellH / 2f + 4.dp.toPx()
-                val boxSize = Size(cellW - 8.dp.toPx(), cellH - 8.dp.toPx())
-                drawRoundRect(Cyan.copy(alpha = 0.14f), Offset(left, top), boxSize, CornerRadius(16.dp.toPx()))
-                drawRoundRect(Cyan.copy(alpha = 0.70f), Offset(left, top), boxSize, CornerRadius(16.dp.toPx()), style = Stroke(2.dp.toPx()))
+                val blockW = target.cells * CELL_X * dens * z
+                val blockH = target.cells * CELL_Y * dens * z
+                val left = size.width / 2f + camera.x + target.center.x * dens * z - blockW / 2f + 2.dp.toPx()
+                val top = size.height / 2f + camera.y + target.center.y * dens * z - blockH / 2f + 2.dp.toPx()
+                val boxSize = Size(blockW - 4.dp.toPx(), blockH - 4.dp.toPx())
+                val corner = CornerRadius(10.dp.toPx())
+                drawRoundRect(Cyan.copy(alpha = 0.16f), Offset(left, top), boxSize, corner)
+                drawRoundRect(Cyan.copy(alpha = 0.75f), Offset(left, top), boxSize, corner, style = Stroke(2.dp.toPx()))
             }
         }
 
@@ -480,9 +515,9 @@ internal fun CanvasLayer(
             val app = apps[placement.packageName]
             if (app != null) {
                 key(placement.packageName) {
-                    val zoom = camera.zoom
-                    val cellW = canvasCellWidth(zoom)
-                    val cellH = canvasCellHeight(zoom)
+                    val v = iconScale(camera.zoom, placement.sizeCells)
+                    val cellW = canvasCellWidth(v)
+                    val cellH = canvasCellHeight(v)
                     Box(
                         Modifier.graphicsLayer {
                             val z = camera.zoom
@@ -491,7 +526,7 @@ internal fun CanvasLayer(
                             alpha = if (app.packageName == hiddenPackage) 0f else 1f
                         },
                     ) {
-                        CanvasAppIcon(app, zoom, picked = app.packageName == pickedPackage)
+                        CanvasAppIcon(app, v, picked = app.packageName == pickedPackage)
                     }
                 }
             }
@@ -527,10 +562,11 @@ private fun ZoomLabel(camera: CameraController, modifier: Modifier) {
 }
 
 @Composable
-private fun CanvasAppIcon(app: LauncherApp, zoom: Float, picked: Boolean) {
+private fun CanvasAppIcon(app: LauncherApp, v: Float, picked: Boolean) {
+    val box = canvasIconBox(v)
     Column(
         Modifier
-            .width(canvasCellWidth(zoom).dp)
+            .width(canvasCellWidth(v).dp)
             .graphicsLayer {
                 val s = if (picked) 1.14f else 1f
                 scaleX = s
@@ -539,19 +575,21 @@ private fun CanvasAppIcon(app: LauncherApp, zoom: Float, picked: Boolean) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            Modifier.size(canvasIconBox(zoom).dp).liquidGlass(17.dp, 1f).padding((canvasIconBox(zoom) * 0.115f).dp),
+            Modifier.size(box.dp).liquidGlass((17f * v).coerceAtLeast(6f).dp, 1f).padding((box * 0.115f).dp),
             contentAlignment = Alignment.Center,
         ) {
             Image(app.icon, null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            app.label,
-            color = GlassText,
-            fontSize = canvasLabelSize(zoom).sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-        )
+        if (canvasLabelVisible(v)) {
+            Spacer(Modifier.height((4f * v).dp))
+            Text(
+                app.label,
+                color = GlassText,
+                fontSize = canvasLabelSize(v).sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }

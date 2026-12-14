@@ -324,23 +324,38 @@ fun NexusLauncherApp(activity: MainActivity) {
     fun viewCenterWorld(): Offset = rootToWorld(Offset(viewport.width / 2f, viewport.height / 2f))
 
     fun placeOnCanvasAt(pkg: String, world: Offset) {
-        commitPlacements(placements.filter { it.packageName != pkg } + CanvasPlacement(pkg, world.x, world.y))
+        val size = placements.firstOrNull { it.packageName == pkg }?.sizeCells ?: ICON_CELLS
+        // The moved icon goes to the end of the list, so it is drawn on top of anything it overlaps.
+        commitPlacements(placements.filter { it.packageName != pkg } + CanvasPlacement(pkg, world.x, world.y, size))
     }
+
+    fun resizeIcon(pkg: String, cells: Int) {
+        val current = placements.firstOrNull { it.packageName == pkg } ?: return
+        if (current.sizeCells == cells) return
+        val center = Offset(current.x, current.y)
+        val target = if (settings.gridSnap) snapBlock(center, cells) else center
+        commitPlacements(
+            placements.map { if (it.packageName == pkg) it.copy(x = target.x, y = target.y, sizeCells = cells) else it },
+        )
+    }
+
+    // Where the dragged icon is drawn: slightly above the finger, so that is also where it lands.
+    fun dropAnchor(p: Offset): Offset = Offset(p.x, p.y - 22.4f * density)
 
     fun removeFromCanvas(pkg: String) = commitPlacements(placements.filter { it.packageName != pkg })
 
-    fun occupiedCells(ignorePkg: String?): Set<Pair<Int, Int>> {
-        val cells = HashSet<Pair<Int, Int>>()
-        placements.forEach { if (it.packageName != ignorePkg) cells.add(cellOf(Offset(it.x, it.y))) }
-        widgets.forEach { cells.addAll(widgetCells(it.x, it.y, it.widthDp, it.heightDp)) }
+    // Cells that are already used. Only automatic placement avoids them; icons you drop yourself may overlap.
+    fun occupiedCells(ignorePkg: String?): Set<Cell> {
+        val cells = HashSet<Cell>()
+        placements.forEach {
+            if (it.packageName != ignorePkg) cells.addAll(blockCells(blockOrigin(Offset(it.x, it.y), it.sizeCells), it.sizeCells))
+        }
+        widgets.forEach { cells.addAll(rectCells(it.x, it.y, it.widthDp, it.heightDp)) }
         return cells
     }
 
-    fun snappedFreeSpot(world: Offset, ignorePkg: String?): Offset =
-        cellCenter(nearestFreeCell(world, occupiedCells(ignorePkg)))
-
     fun freeSpotNear(center: Offset): Offset {
-        if (settings.gridSnap) return snappedFreeSpot(center, null)
+        if (settings.gridSnap) return nearestFreeSpot(center, ICON_CELLS, occupiedCells(null))
         val step = 96f
         for (ring in 0..14) {
             for (dx in -ring..ring) {
@@ -359,17 +374,16 @@ fun NexusLauncherApp(activity: MainActivity) {
     }
 
     fun arrangeToGrid() {
-        val taken = HashSet<Pair<Int, Int>>()
-        widgets.forEach { taken.addAll(widgetCells(it.x, it.y, it.widthDp, it.heightDp)) }
-        val ordered = placements.sortedWith(compareBy({ (it.y / GRID_Y).roundToInt() }, { it.x }))
+        val taken = HashSet<Cell>()
+        widgets.forEach { taken.addAll(rectCells(it.x, it.y, it.widthDp, it.heightDp)) }
+        val ordered = placements.sortedWith(compareBy({ (it.y / (CELL_Y * ICON_CELLS)).roundToInt() }, { it.x }))
         val arranged = ordered.map { placement ->
-            val cell = nearestFreeCell(Offset(placement.x, placement.y), taken)
-            taken.add(cell)
-            val center = cellCenter(cell)
+            val center = nearestFreeSpot(Offset(placement.x, placement.y), placement.sizeCells, taken)
+            taken.addAll(blockCells(blockOrigin(center, placement.sizeCells), placement.sizeCells))
             placement.copy(x = center.x, y = center.y)
         }
         commitPlacements(arranged)
-        notice = "Ярлыки выровнены по сетке"
+        notice = "Ярлыки выровнены по сетке и больше не перекрываются"
     }
 
     fun showOverview() {
@@ -408,13 +422,13 @@ fun NexusLauncherApp(activity: MainActivity) {
         } else {
             listOf(current.widthDp, current.widthDp, current.heightDp, current.heightDp)
         }
-        val newW = snapDim(current.widthDp, GRID_X, limits[0], limits[1])
-        val newH = snapDim(current.heightDp, GRID_Y, limits[2], limits[3])
+        val newW = snapDim(current.widthDp, CELL_X, limits[0], limits[1])
+        val newH = snapDim(current.heightDp, CELL_Y, limits[2], limits[3])
         widgets = widgets.map {
             if (it.appWidgetId == id) {
                 it.copy(
-                    x = snapCenterAxis(it.x, newW, GRID_X),
-                    y = snapCenterAxis(it.y, newH, GRID_Y),
+                    x = snapCenterAxis(it.x, newW, CELL_X),
+                    y = snapCenterAxis(it.y, newH, CELL_Y),
                     widthDp = newW,
                     heightDp = newH,
                 )
@@ -474,8 +488,8 @@ fun NexusLauncherApp(activity: MainActivity) {
         var h = defaultH
         if (settings.gridSnap) {
             val limits = widgetLimits(info, density, defaultW to defaultH)
-            w = snapDim(defaultW, GRID_X, limits[0], limits[1])
-            h = snapDim(defaultH, GRID_Y, limits[2], limits[3])
+            w = snapDim(defaultW, CELL_X, limits[0], limits[1])
+            h = snapDim(defaultH, CELL_Y, limits[2], limits[3])
         }
         val center = viewCenterWorld()
         var spot = center
@@ -496,7 +510,7 @@ fun NexusLauncherApp(activity: MainActivity) {
             }
         }
         if (settings.gridSnap) {
-            spot = Offset(snapCenterAxis(spot.x, w, GRID_X), snapCenterAxis(spot.y, h, GRID_Y))
+            spot = Offset(snapCenterAxis(spot.x, w, CELL_X), snapCenterAxis(spot.y, h, CELL_Y))
         }
         commitWidgets(widgets + WidgetPlacement(id, spot.x, spot.y, w, h))
         pushWidgetOptions(widgetManager, id, w, h)
@@ -735,8 +749,9 @@ fun NexusLauncherApp(activity: MainActivity) {
                 }
 
                 else -> {
-                    val world = rootToWorld(p)
-                    val target = if (settings.gridSnap) snappedFreeSpot(world, payload.app.packageName) else world
+                    val world = rootToWorld(dropAnchor(p))
+                    val cells = placements.firstOrNull { it.packageName == payload.app.packageName }?.sizeCells ?: ICON_CELLS
+                    val target = if (settings.gridSnap) snapBlock(world, cells) else world
                     placeOnCanvasAt(payload.app.packageName, target)
                 }
             }
@@ -842,8 +857,12 @@ fun NexusLauncherApp(activity: MainActivity) {
                 null
             } else {
                 val pointer = drag.pointer
-                if (dockSlotAt(pointer) != null || overTrash(pointer)) null
-                else snappedFreeSpot(rootToWorld(pointer), payload.app.packageName)
+                if (dockSlotAt(pointer) != null || overTrash(pointer)) {
+                    null
+                } else {
+                    val cells = placements.firstOrNull { it.packageName == payload.app.packageName }?.sizeCells ?: ICON_CELLS
+                    DropTarget(snapBlock(rootToWorld(dropAnchor(pointer)), cells), cells)
+                }
             }
         }
     }
@@ -905,6 +924,7 @@ fun NexusLauncherApp(activity: MainActivity) {
                             onWidgetRemove = { removeWidget(it) },
                             onWidgetGestureEnd = { snapWidget(it) },
                             dropHighlight = dropCell,
+                            gridVisible = drag.payload != null || selectedWidgetId != null,
                             onLaunch = { launchApp(it) },
                             onItemMenu = { menuTarget = it },
                             onItemDragStart = { app, p -> dragStart(DragApp(app, DragSource.CANVAS), p) },
@@ -1116,6 +1136,7 @@ fun NexusLauncherApp(activity: MainActivity) {
                             hasFolders = favorites.any { it is FavFolder },
                             favoritesCount = favorites.size,
                             favoriteIndex = topIndex,
+                            canvasSize = placements.firstOrNull { it.packageName == pkg }?.sizeCells,
                         ),
                         actions = AppMenuActions(
                             onOpen = {
@@ -1131,6 +1152,10 @@ fun NexusLauncherApp(activity: MainActivity) {
                             onRemoveFromCanvas = {
                                 menuTarget = null
                                 removeFromCanvas(pkg)
+                            },
+                            onCanvasSize = { cells ->
+                                menuTarget = null
+                                resizeIcon(pkg, cells)
                             },
                             onAddFavorite = {
                                 menuTarget = null

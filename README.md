@@ -6,7 +6,7 @@ Tested build target: Infinix GT 30 Pro (Android 15, XOS), minSdk 29.
 ## What works
 
 - **Infinite canvas**: one-finger pan with inertia, two-finger pinch zoom, double-tap on empty space returns to the centre.
-- **Desktop grid**: icons snap to the centre of a free cell (96×104 dp), widgets align their edges to the grid lines and resize in whole cells. The target cell is highlighted while dragging. Snapping and the visible grid can be switched off in settings; *Edit menu → Snap icons to grid* tidies everything at once.
+- **Desktop grid**: a fine grid where a normal shortcut covers 4×4 cells (the shortcut size did not change) and can be shrunk to 3×3 or 2×2 from its menu. Shortcuts snap to the grid and may overlap; the one you moved last is on top. Widgets align to the same cells and resize in whole cells. The grid is only shown while something is being moved, and the target block is highlighted. Snapping and the grid can be switched off in settings; *Edit menu → Snap icons to grid* tidies everything and removes overlaps.
 - **Dock = Favorites**: six slots, empty on the first start. The first six entries of the Favorites list are the Dock. Apps installed later are added automatically (Dock first, then the list).
 - **Panel** (swipe up on the Dock): *Favorites* and *All apps*. Swipe right-to-left switches Favorites → All apps, left-to-right goes back. Swipe down (at the top of the list or on the header) closes it.
 - **Touch handling**: a finger that moves is never a long press; a touch that only stops a scrolling list does nothing. Long press without movement opens the action menu on release, long press with movement drags the icon.

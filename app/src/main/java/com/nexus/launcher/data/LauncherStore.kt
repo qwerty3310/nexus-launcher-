@@ -9,6 +9,8 @@ data class CanvasPlacement(
     val packageName: String,
     val x: Float,
     val y: Float,
+    /** Footprint on the desktop grid: 4 = normal (4x4 cells), 3 = 3x3, 2 = smallest (2x2). */
+    val sizeCells: Int = 4,
 )
 
 data class WidgetPlacement(
@@ -115,6 +117,7 @@ class LauncherStore(private val context: Context) {
                 packageName = item.getString("package"),
                 x = item.getDouble("x").toFloat(),
                 y = item.getDouble("y").toFloat(),
+                sizeCells = item.optInt("s", 4).coerceIn(2, 4),
             )
         }
     }.getOrDefault(emptyList())
@@ -127,6 +130,7 @@ class LauncherStore(private val context: Context) {
                     put("package", placement.packageName)
                     put("x", placement.x.toDouble())
                     put("y", placement.y.toDouble())
+                    put("s", placement.sizeCells)
                 },
             )
         }
