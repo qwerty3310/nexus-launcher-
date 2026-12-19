@@ -262,7 +262,7 @@ private fun SizeChips(current: Int, onSelect: (Int) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Размер ярлыка на столе", color = GlassText, fontWeight = FontWeight.Medium, fontSize = 14.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(2, 3, 4).forEach { n ->
+            (MIN_ICON_CELLS..MAX_ICON_CELLS).forEach { n ->
                 val selected = n == current
                 Box(
                     Modifier
@@ -273,11 +273,11 @@ private fun SizeChips(current: Int, onSelect: (Int) -> Unit) {
                         .padding(vertical = 10.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("$n×$n", color = if (selected) Night else GlassText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text("$n×$n", color = if (selected) Night else GlassText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 }
             }
         }
-        Text("Обычный размер: 4×4 ячейки сетки, наименьший: 2×2", color = MutedText, fontSize = 10.sp)
+        Text("Обычный размер: 4×4 ячейки сетки, от 2×2 до 6×6", color = MutedText, fontSize = 10.sp)
     }
 }
 
@@ -531,7 +531,7 @@ internal fun SettingsSheet(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Привязка к сетке", color = GlassText, fontWeight = FontWeight.Medium)
-                Text("Ярлыки (4×4 … 2×2 ячейки) и виджеты встают в ячейки мелкой сетки", color = MutedText, fontSize = 11.sp)
+                Text("Ярлыки (от 2×2 до 6×6 ячеек) и виджеты встают в ячейки мелкой сетки", color = MutedText, fontSize = 11.sp)
             }
             Switch(settings.gridSnap, { onSettingsChange(settings.copy(gridSnap = it)) })
         }

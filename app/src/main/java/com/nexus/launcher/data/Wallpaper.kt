@@ -55,3 +55,12 @@ fun loadWallpaperBitmap(file: File): ImageBitmap? {
         null
     }
 }
+
+/** Process-wide copy of the decoded wallpaper, so coming back to the launcher never shows a bare gradient first. */
+object WallpaperCache {
+    @Volatile
+    var version: Int = Int.MIN_VALUE
+
+    @Volatile
+    var bitmap: ImageBitmap? = null
+}

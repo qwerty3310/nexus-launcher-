@@ -2,8 +2,11 @@ package com.nexus.launcher.ui
 
 import android.app.Activity
 import android.appwidget.AppWidgetManager
+import android.content.BroadcastReceiver
 import android.content.ClipData
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -44,11 +47,13 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.nexus.launcher.MainActivity
+import com.nexus.launcher.data.AppRepository
 import com.nexus.launcher.data.CanvasPlacement
 import com.nexus.launcher.data.FavApp
 import com.nexus.launcher.data.FavEntry
@@ -58,6 +63,7 @@ import com.nexus.launcher.data.LauncherApp
 import com.nexus.launcher.data.LauncherSettings
 import com.nexus.launcher.data.LauncherStore
 import com.nexus.launcher.data.UsageInfo
+import com.nexus.launcher.data.WallpaperCache
 import com.nexus.launcher.data.WidgetPlacement
 import com.nexus.launcher.data.hasUsageAccess
 import com.nexus.launcher.data.importWallpaper
@@ -85,14 +91,17 @@ fun NexusLauncherApp(activity: MainActivity) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val store = remember { LauncherStore(activity) }
 
-    var apps by remember { mutableStateOf<List<LauncherApp>>(emptyList()) }
-    var appsLoaded by remember { mutableStateOf(false) }
+    var apps by remember { mutableStateOf(AppRepository.apps) }
+    var appsLoaded by remember { mutableStateOf(AppRepository.apps.isNotEmpty()) }
+    var appsDirty by remember { mutableStateOf(true) }
     var favorites by remember { mutableStateOf(store.loadFavorites()) }
     var placements by remember { mutableStateOf(store.loadPlacements()) }
     var widgets by remember { mutableStateOf(store.loadWidgets()) }
     var settings by remember { mutableStateOf(store.loadSettings()) }
-    var wallpaper by remember { mutableStateOf<ImageBitmap?>(null) }
     var wallpaperVersion by remember { mutableIntStateOf(store.loadWallpaperVersion()) }
+    var wallpaper by remember {
+        mutableStateOf(if (WallpaperCache.version == wallpaperVersion) WallpaperCache.bitmap else null)
+    }
     var usage by remember { mutableStateOf<Map<String, UsageInfo>>(emptyMap()) }
     var usageAccess by remember { mutableStateOf(hasUsageAccess(activity)) }
     var usageHint by remember { mutableStateOf(false) }
@@ -155,8 +164,12 @@ fun NexusLauncherApp(activity: MainActivity) {
     }
 
     fun applyInstalledApps(fresh: List<LauncherApp>) {
-        apps = fresh
+        // Unchanged icons are the very same objects, so nothing is recomposed when nothing changed.
+        val unchanged = fresh.size == apps.size && fresh.indices.all { fresh[it] === apps[it] }
+        if (!unchanged) apps = fresh
+        AppRepository.apps = fresh
         appsLoaded = true
+        appsDirty = false
         val installed = fresh.mapTo(HashSet()) { it.packageName }
         val known = store.loadKnownPackages()
         var next: List<FavEntry> = favorites
@@ -168,8 +181,10 @@ fun NexusLauncherApp(activity: MainActivity) {
         // First start: Dock and Favorites stay empty, we only remember what already exists.
         store.saveKnownPackages(installed)
         val cleaned = normalizeFavorites(next, installed)
-        favorites = cleaned
-        store.saveFavorites(cleaned)
+        if (cleaned != favorites) {
+            favorites = cleaned
+            store.saveFavorites(cleaned)
+        }
         val keptPlacements = placements.filter { it.packageName in installed }
         if (keptPlacements.size != placements.size) commitPlacements(keptPlacements)
     }
@@ -177,7 +192,20 @@ fun NexusLauncherApp(activity: MainActivity) {
     fun refreshApps() {
         scope.launch {
             val previous = apps.associateBy { it.packageName }
-            val fresh = withContext(Dispatchers.Default) { loadLauncherApps(activity, previous) }
+            val cold = apps.isEmpty()
+            // The icons you see first (Dock, top of Favorites, the desktop) are loaded first.
+            val priority = HashSet<String>().apply {
+                favorites.take(DOCK_SIZE + 12).forEach { entry -> if (entry is FavApp) add(entry.packageName) }
+                placements.forEach { add(it.packageName) }
+            }
+            val fresh = withContext(Dispatchers.Default) {
+                loadLauncherApps(
+                    activity,
+                    previous,
+                    priority,
+                    if (cold) { partial -> scope.launch { if (!appsLoaded) apps = partial } } else null,
+                )
+            }
             applyInstalledApps(fresh)
         }
     }
@@ -583,6 +611,25 @@ fun NexusLauncherApp(activity: MainActivity) {
         }
     }
 
+    // Refresh the app list only when something is really installed, updated or removed.
+    DisposableEffect(Unit) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                appsDirty = true
+                refreshApps()
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        }
+        ContextCompat.registerReceiver(activity, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { runCatching { activity.unregisterReceiver(receiver) } }
+    }
+
     DisposableEffect(widgetHost) {
         runCatching { widgetHost.startListening() }
         activity.activityResultHandler = { requestCode, resultCode, data ->
@@ -620,7 +667,14 @@ fun NexusLauncherApp(activity: MainActivity) {
     }
 
     LaunchedEffect(wallpaperVersion) {
-        wallpaper = withContext(Dispatchers.IO) { loadWallpaperBitmap(store.wallpaperFile()) }
+        if (WallpaperCache.version == wallpaperVersion) {
+            wallpaper = WallpaperCache.bitmap
+        } else {
+            val loaded = withContext(Dispatchers.IO) { loadWallpaperBitmap(store.wallpaperFile()) }
+            WallpaperCache.bitmap = loaded
+            WallpaperCache.version = wallpaperVersion
+            wallpaper = loaded
+        }
     }
 
     // ---- Usage statistics / sorting -----------------------------------------------------------------
@@ -668,7 +722,7 @@ fun NexusLauncherApp(activity: MainActivity) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
-                    refreshApps()
+                    if (apps.isEmpty() || appsDirty) refreshApps()
                     usageAccess = hasUsageAccess(activity)
                     if (usageAccess) {
                         pendingSort?.let {

@@ -15,6 +15,7 @@ internal const val CELL_X = 24f
 internal const val CELL_Y = 26f
 internal const val ICON_CELLS = 4
 internal const val MIN_ICON_CELLS = 2
+internal const val MAX_ICON_CELLS = 6
 
 internal typealias Cell = Pair<Int, Int>
 
