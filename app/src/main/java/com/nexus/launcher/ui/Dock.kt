@@ -27,6 +27,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
@@ -36,50 +37,26 @@ import androidx.compose.ui.unit.dp
 import com.nexus.launcher.data.FavApp
 import com.nexus.launcher.data.FavEntry
 import com.nexus.launcher.data.FavFolder
+import com.nexus.launcher.data.Folder
 import com.nexus.launcher.data.LauncherApp
 
 internal const val DOCK_SIZE = 6
-
-/** Folder icon: a glass tile with up to four mini icons. */
-@Composable
-internal fun FolderGlyph(apps: List<LauncherApp>, size: Dp, modifier: Modifier = Modifier) {
-    val corner = RoundedCornerShape(size * 0.3f)
-    Box(
-        modifier
-            .size(size)
-            .clip(corner)
-            .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.26f), Color(0xFF8FB8DB).copy(alpha = 0.16f))))
-            .border(1.dp, Color.White.copy(alpha = 0.28f), corner),
-        contentAlignment = Alignment.Center,
-    ) {
-        val mini = size * 0.34f
-        Column(verticalArrangement = Arrangement.spacedBy(size * 0.06f)) {
-            for (row in 0 until 2) {
-                Row(horizontalArrangement = Arrangement.spacedBy(size * 0.06f)) {
-                    for (col in 0 until 2) {
-                        val app = apps.getOrNull(row * 2 + col)
-                        Box(Modifier.size(mini)) {
-                            if (app != null) Image(app.icon, null, Modifier.size(mini), contentScale = ContentScale.Fit)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 @Composable
 internal fun DockBar(
     entries: List<FavEntry>,
     appsByPkg: Map<String, LauncherApp>,
+    folders: Map<String, Folder>,
+    photos: Map<String, ImageBitmap>,
     highlightSlot: Int?,
+    highlightMerge: Boolean,
     hiddenKey: String?,
     onOpenDrawer: () -> Unit,
     onEmptySlot: () -> Unit,
     onTapApp: (LauncherApp) -> Unit,
-    onTapFolder: (FavFolder) -> Unit,
+    onOpenFolder: (Folder, Rect) -> Unit,
     onMenuApp: (LauncherApp) -> Unit,
-    onMenuFolder: (FavFolder) -> Unit,
+    onMenuFolder: (Folder) -> Unit,
     onDragStart: (DragPayload, Offset) -> Unit,
     onDrag: (Offset) -> Unit,
     onDragEnd: (Offset) -> Unit,
@@ -107,9 +84,11 @@ internal fun DockBar(
                     .size(48.dp)
                     .onGloballyPositioned { onSlotBounds(index, it.boundsInRoot()) }
                     .then(
-                        if (highlighted) Modifier.background(Cyan.copy(alpha = 0.16f), RoundedCornerShape(15.dp))
-                            .border(2.dp, Cyan, RoundedCornerShape(15.dp))
-                        else Modifier,
+                        if (highlighted) {
+                            val ring = if (highlightMerge) Amber else Cyan
+                            Modifier.background(ring.copy(alpha = 0.16f), RoundedCornerShape(15.dp))
+                                .border(2.dp, ring, RoundedCornerShape(15.dp))
+                        } else Modifier,
                     ),
                 contentAlignment = Alignment.Center,
             ) {
@@ -126,7 +105,7 @@ internal fun DockBar(
                             DockIcon(
                                 key = entry.key,
                                 dimmed = entry.key == hiddenKey,
-                                onTap = { onTapApp(app) },
+                                onTap = { _ -> onTapApp(app) },
                                 onMenu = { onMenuApp(app) },
                                 onDragStart = { onDragStart(DragApp(app, DragSource.DOCK), it) },
                                 onDrag = onDrag,
@@ -138,17 +117,22 @@ internal fun DockBar(
                         }
                     }
 
-                    is FavFolder -> DockIcon(
-                        key = entry.key,
-                        dimmed = entry.key == hiddenKey,
-                        onTap = { onTapFolder(entry) },
-                        onMenu = { onMenuFolder(entry) },
-                        onDragStart = { onDragStart(DragFolder(entry, DragSource.DOCK), it) },
-                        onDrag = onDrag,
-                        onDragEnd = onDragEnd,
-                        onDragCancel = onDragCancel,
-                    ) {
-                        FolderGlyph(entry.packages.mapNotNull { appsByPkg[it] }, 43.dp)
+                    is FavFolder -> {
+                        val folder = folders[entry.id]
+                        if (folder != null) {
+                            DockIcon(
+                                key = entry.key,
+                                dimmed = entry.key == hiddenKey,
+                                onTap = { rect -> onOpenFolder(folder, rect) },
+                                onMenu = { onMenuFolder(folder) },
+                                onDragStart = { onDragStart(DragFolder(folder, DragSource.DOCK), it) },
+                                onDrag = onDrag,
+                                onDragEnd = onDragEnd,
+                                onDragCancel = onDragCancel,
+                            ) {
+                                FolderGlyph(folder.packages.mapNotNull { appsByPkg[it] }, 43.dp, photos[folder.id])
+                            }
+                        }
                     }
                 }
             }
@@ -160,7 +144,7 @@ internal fun DockBar(
 private fun DockIcon(
     key: Any,
     dimmed: Boolean,
-    onTap: () -> Unit,
+    onTap: (Rect) -> Unit,
     onMenu: () -> Unit,
     onDragStart: (Offset) -> Unit,
     onDrag: (Offset) -> Unit,
@@ -169,9 +153,11 @@ private fun DockIcon(
     content: @Composable () -> Unit,
 ) {
     var picked by remember { mutableStateOf(false) }
+    var bounds by remember { mutableStateOf(Rect.Zero) }
     Box(
         Modifier
             .size(48.dp)
+            .onGloballyPositioned { bounds = it.boundsInRoot() }
             .graphicsLayer {
                 val s = if (picked) 1.15f else 1f
                 scaleX = s
@@ -180,7 +166,7 @@ private fun DockIcon(
             }
             .pressAndDrag(
                 key = key,
-                onTap = onTap,
+                onTap = { onTap(bounds) },
                 onLongPress = { picked = true },
                 onLongPressRelease = {
                     picked = false

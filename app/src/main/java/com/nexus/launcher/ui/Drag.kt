@@ -23,25 +23,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.nexus.launcher.data.FavFolder
+import com.nexus.launcher.data.Folder
 import com.nexus.launcher.data.LauncherApp
 import kotlin.math.roundToInt
 
 internal enum class DrawerMode { FAVORITES, ALL_APPS }
 
-internal enum class DragSource { PANEL_FAVORITES, PANEL_ALL, DOCK, CANVAS }
+internal enum class DragSource { PANEL_FAVORITES, PANEL_ALL, DOCK, CANVAS, FOLDER }
 
 internal sealed interface DragPayload
 
-internal data class DragApp(val app: LauncherApp, val source: DragSource) : DragPayload
+internal data class DragApp(val app: LauncherApp, val source: DragSource, val folderId: String? = null) : DragPayload
 
-internal data class DragFolder(val folder: FavFolder, val source: DragSource) : DragPayload
+internal data class DragFolder(val folder: Folder, val source: DragSource) : DragPayload
+
+/** A tile under the finger while dragging inside a list: [merge] means the finger is on its centre. */
+internal data class HoverTarget(val key: String, val merge: Boolean)
 
 internal fun DragPayload.fromPanel(): Boolean = when (this) {
     is DragApp -> source == DragSource.PANEL_FAVORITES || source == DragSource.PANEL_ALL
@@ -62,7 +66,7 @@ internal class DragState {
 
 /** The icon that follows the finger while something is being dragged. */
 @Composable
-internal fun DragGhost(drag: DragState, appsByPkg: Map<String, LauncherApp>) {
+internal fun DragGhost(drag: DragState, appsByPkg: Map<String, LauncherApp>, photos: Map<String, ImageBitmap>) {
     val payload = drag.payload ?: return
     val ghostSize = 64.dp
     Box(
@@ -82,7 +86,7 @@ internal fun DragGhost(drag: DragState, appsByPkg: Map<String, LauncherApp>) {
     ) {
         when (payload) {
             is DragApp -> Image(payload.app.icon, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-            is DragFolder -> FolderGlyph(payload.folder.packages.mapNotNull { appsByPkg[it] }, 52.dp)
+            is DragFolder -> FolderGlyph(payload.folder.packages.mapNotNull { appsByPkg[it] }, 52.dp, photos[payload.folder.id])
         }
     }
 }

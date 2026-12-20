@@ -2,6 +2,8 @@ package com.nexus.launcher.ui
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -269,6 +271,36 @@ internal fun Modifier.pullDownToClose(
                     if (engaged) {
                         change.consume()
                         pull(max(0f, totalY - slop))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Swallows taps so they do not fall through to a scrim underneath. */
+internal fun Modifier.blockTouches(): Modifier = pointerInput(Unit) { detectTapGestures { } }
+
+/** Two fingers moving together (a pinch-in) close the window. Watches in the Initial pass and consumes nothing. */
+@Composable
+internal fun Modifier.pinchToClose(onClose: () -> Unit): Modifier {
+    val action by rememberUpdatedState(onClose)
+    return pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            var zoom = 1f
+            var fired = false
+            var running = true
+            while (running) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val pressed = event.changes.count { it.pressed }
+                if (pressed == 0) {
+                    running = false
+                } else if (!fired && pressed >= 2) {
+                    zoom *= event.calculateZoom()
+                    if (zoom < 0.78f) {
+                        fired = true
+                        action()
                     }
                 }
             }

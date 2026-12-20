@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -59,6 +60,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexus.launcher.data.CanvasPlacement
+import com.nexus.launcher.data.Folder
 import com.nexus.launcher.data.LauncherApp
 import com.nexus.launcher.data.LauncherSettings
 import com.nexus.launcher.data.WidgetPlacement
@@ -84,7 +86,7 @@ internal fun canvasCellHeight(v: Float) =
     canvasIconBox(v) + if (canvasLabelVisible(v)) 4f * v + canvasLabelSize(v) * 1.3f else 0f
 
 private sealed interface CanvasHit {
-    class Icon(val app: LauncherApp) : CanvasHit
+    class Item(val placement: CanvasPlacement, val app: LauncherApp?, val folder: Folder?) : CanvasHit
     object Widget : CanvasHit
     object None : CanvasHit
 }
@@ -143,7 +145,9 @@ internal fun CanvasLayer(
     widgetHost: AppWidgetHost,
     widgetManager: AppWidgetManager,
     settings: LauncherSettings,
-    hiddenPackage: String?,
+    folders: Map<String, Folder>,
+    folderPhotos: Map<String, ImageBitmap>,
+    hiddenKey: String?,
     selectedWidgetId: Int?,
     onSelectWidget: (Int?) -> Unit,
     onWidgetMove: (Int, Float, Float) -> Unit,
@@ -152,9 +156,10 @@ internal fun CanvasLayer(
     onWidgetGestureEnd: (Int) -> Unit,
     dropHighlight: State<DropTarget?>,
     gridVisible: Boolean,
-    onLaunch: (LauncherApp) -> Unit,
-    onItemMenu: (LauncherApp) -> Unit,
-    onItemDragStart: (LauncherApp, Offset) -> Unit,
+    onItemTap: (CanvasPlacement, Rect) -> Unit,
+    onItemMenu: (CanvasPlacement) -> Unit,
+    onItemDragStart: (CanvasPlacement, Offset) -> Unit,
+    onFolderPinchOpen: (CanvasPlacement, Rect) -> Unit,
     onItemDrag: (Offset) -> Unit,
     onItemDragEnd: (Offset) -> Unit,
     onItemDragCancel: () -> Unit,
@@ -167,7 +172,7 @@ internal fun CanvasLayer(
     val haptic = LocalHapticFeedback.current
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var pickedPackage by remember { mutableStateOf<String?>(null) }
+    var pickedKey by remember { mutableStateOf<String?>(null) }
 
     val curApps by rememberUpdatedState(apps)
     val curPlacements by rememberUpdatedState(placements)
@@ -175,7 +180,9 @@ internal fun CanvasLayer(
     val curSettings by rememberUpdatedState(settings)
     val curSelected by rememberUpdatedState(selectedWidgetId)
     val cbSelect by rememberUpdatedState(onSelectWidget)
-    val cbLaunch by rememberUpdatedState(onLaunch)
+    val cbTap by rememberUpdatedState(onItemTap)
+    val curFolders by rememberUpdatedState(folders)
+    val cbPinchOpen by rememberUpdatedState(onFolderPinchOpen)
     val cbMenu by rememberUpdatedState(onItemMenu)
     val cbDragStart by rememberUpdatedState(onItemDragStart)
     val cbDrag by rememberUpdatedState(onItemDrag)
@@ -185,7 +192,7 @@ internal fun CanvasLayer(
     val cbDoubleTap by rememberUpdatedState(onDoubleTapBlank)
 
     // The grid is only shown while something is being moved (dragging an icon, editing a widget).
-    val gridOn = settings.showGrid && (gridVisible || pickedPackage != null)
+    val gridOn = settings.showGrid && (gridVisible || pickedKey != null)
     val gridAlpha by animateFloatAsState(if (gridOn) 1f else 0f, tween(160), label = "grid")
 
     Box(
@@ -213,18 +220,31 @@ internal fun CanvasLayer(
                     return if (c != null && c.isAttached) c.localToRoot(p) else p
                 }
 
+                // Root-space rectangle of the icon square of an item (used as the start of the folder-opening animation).
+                fun itemRect(pl: CanvasPlacement): Rect {
+                    val z = camera.zoom
+                    val v = iconScale(z, pl.sizeCells)
+                    val half = canvasIconBox(v) * dens / 2f
+                    val cx = viewport.width / 2f + camera.x + pl.x * dens * z
+                    val cy = viewport.height / 2f + camera.y + pl.y * dens * z -
+                        (canvasCellHeight(v) - canvasIconBox(v)) * dens / 2f
+                    return Rect(rootOf(Offset(cx - half, cy - half)), Size(half * 2f, half * 2f))
+                }
+
                 fun hitTest(pos: Offset): CanvasHit {
                     val z = camera.zoom
                     val cx = viewport.width / 2f + camera.x
                     val cy = viewport.height / 2f + camera.y
                     for (pl in curPlacements.asReversed()) {
-                        val app = curApps[pl.packageName] ?: continue
+                        val folder = pl.folderId?.let { curFolders[it] }
+                        val app = if (pl.folderId == null) curApps[pl.packageName] else null
+                        if (folder == null && app == null) continue
                         val v = iconScale(z, pl.sizeCells)
                         val cellW = max(canvasCellWidth(v) * dens, 36f * dens)
                         val cellH = max(canvasCellHeight(v) * dens, 36f * dens)
                         val sx = cx + pl.x * dens * z
                         val sy = cy + pl.y * dens * z
-                        if (abs(pos.x - sx) <= cellW / 2f && abs(pos.y - sy) <= cellH / 2f) return CanvasHit.Icon(app)
+                        if (abs(pos.x - sx) <= cellW / 2f && abs(pos.y - sy) <= cellH / 2f) return CanvasHit.Item(pl, app, folder)
                     }
                     for (w in curWidgets.asReversed()) {
                         val sx = cx + w.x * dens * z
@@ -252,6 +272,11 @@ internal fun CanvasLayer(
                     var activeId = down.id
                     var lastPos = down.position
                     var finished = false
+                    var pinchOpened = false
+                    var pinchItem: CanvasHit.Item? = null
+                    var pinchStartX = 0f
+                    var pinchStartY = 0f
+                    var pinchStartZoom = 1f
 
                     while (!finished) {
                         val event: PointerEvent? = if (phase == 0 && !wasMoving) {
@@ -264,9 +289,9 @@ internal fun CanvasLayer(
                         if (event == null) {
                             // The finger stayed still for the whole long-press time.
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            if (hit is CanvasHit.Icon) {
+                            if (hit is CanvasHit.Item) {
                                 phase = 3
-                                pickedPackage = hit.app.packageName
+                                pickedKey = hit.placement.key
                             } else {
                                 phase = 5
                                 cbBlankLong(screenToWorld(down.position))
@@ -276,10 +301,22 @@ internal fun CanvasLayer(
 
                         val pressed = event.changes.filter { it.pressed }
                         if (pressed.size >= 2) {
+                            if (pinchOpened) {
+                                // The folder is opening: swallow the rest of this pinch.
+                                event.changes.forEach { it.consume() }
+                                continue
+                            }
                             if (event.changes.none { it.isConsumed }) {
-                                if (phase == 3) pickedPackage = null
+                                if (phase != 2) {
+                                    pinchStartX = camera.x
+                                    pinchStartY = camera.y
+                                    pinchStartZoom = camera.zoom
+                                    val under = hitTest(event.calculateCentroid(useCurrent = true))
+                                    pinchItem = if (under is CanvasHit.Item && under.folder != null) under else null
+                                }
+                                if (phase == 3) pickedKey = null
                                 if (phase == 4) {
-                                    pickedPackage = null
+                                    pickedKey = null
                                     cbDragCancel()
                                 }
                                 phase = 2
@@ -298,6 +335,17 @@ internal fun CanvasLayer(
                                     )
                                 }
                                 event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                // Zooming into a folder opens it.
+                                val folderHit = pinchItem
+                                if (folderHit != null) {
+                                    val z = camera.zoom
+                                    val blockPx = folderHit.placement.sizeCells * CELL_X * dens * z
+                                    if (blockPx >= viewport.width * 0.45f || z / pinchStartZoom >= 1.6f || z >= curSettings.maxZoom * 0.98f) {
+                                        pinchOpened = true
+                                        cbPinchOpen(folderHit.placement, itemRect(folderHit.placement))
+                                        camera.animateTo(pinchStartX, pinchStartY, pinchStartZoom, 380)
+                                    }
+                                }
                             }
                             continue
                         }
@@ -315,8 +363,8 @@ internal fun CanvasLayer(
                                     if (curSelected != null) cbSelect(null)
                                     if (wasMoving) {
                                         // it only stopped the movement
-                                    } else if (hit is CanvasHit.Icon) {
-                                        cbLaunch(hit.app)
+                                    } else if (hit is CanvasHit.Item) {
+                                        cbTap(hit.placement, itemRect(hit.placement))
                                     } else {
                                         val upTime = change.uptimeMillis
                                         if (upTime - lastTapTime < 300L && (change.position - lastTapPos).getDistance() < 90f) {
@@ -365,14 +413,14 @@ internal fun CanvasLayer(
 
                             3 -> {
                                 change.consume()
-                                val icon = hit as CanvasHit.Icon
+                                val item = hit as CanvasHit.Item
                                 if (allUp) {
-                                    pickedPackage = null
-                                    cbMenu(icon.app)
+                                    pickedKey = null
+                                    cbMenu(item.placement)
                                     finished = true
                                 } else if ((change.position - down.position).getDistance() > slop) {
                                     phase = 4
-                                    cbDragStart(icon.app, rootOf(change.position))
+                                    cbDragStart(item.placement, rootOf(change.position))
                                 }
                             }
 
@@ -380,7 +428,7 @@ internal fun CanvasLayer(
                                 change.consume()
                                 val pos = rootOf(change.position)
                                 if (allUp) {
-                                    pickedPackage = null
+                                    pickedKey = null
                                     cbDragEnd(pos)
                                     finished = true
                                 } else {
@@ -398,7 +446,7 @@ internal fun CanvasLayer(
                             }
                         }
                     }
-                    pickedPackage = null
+                    pickedKey = null
                 }
             },
     ) {
@@ -474,8 +522,9 @@ internal fun CanvasLayer(
                 val top = size.height / 2f + camera.y + target.center.y * dens * z - blockH / 2f + 2.dp.toPx()
                 val boxSize = Size(blockW - 4.dp.toPx(), blockH - 4.dp.toPx())
                 val corner = CornerRadius(10.dp.toPx())
-                drawRoundRect(Cyan.copy(alpha = 0.16f), Offset(left, top), boxSize, corner)
-                drawRoundRect(Cyan.copy(alpha = 0.75f), Offset(left, top), boxSize, corner, style = Stroke(2.dp.toPx()))
+                val ring = if (target.merge) Amber else Cyan
+                drawRoundRect(ring.copy(alpha = if (target.merge) 0.22f else 0.16f), Offset(left, top), boxSize, corner)
+                drawRoundRect(ring.copy(alpha = 0.85f), Offset(left, top), boxSize, corner, style = Stroke(if (target.merge) 3.dp.toPx() else 2.dp.toPx()))
             }
         }
 
@@ -512,9 +561,10 @@ internal fun CanvasLayer(
         }
 
         placements.forEach { placement ->
-            val app = apps[placement.packageName]
-            if (app != null) {
-                key(placement.packageName) {
+            key(placement.key) {
+                val folder = placement.folderId?.let { folders[it] }
+                val app = if (placement.folderId == null) apps[placement.packageName] else null
+                if (folder != null || app != null) {
                     val v = iconScale(camera.zoom, placement.sizeCells)
                     val cellW = canvasCellWidth(v)
                     val cellH = canvasCellHeight(v)
@@ -523,10 +573,20 @@ internal fun CanvasLayer(
                             val z = camera.zoom
                             translationX = viewport.width / 2f + camera.x + placement.x * dens * z - cellW * dens / 2f
                             translationY = viewport.height / 2f + camera.y + placement.y * dens * z - cellH * dens / 2f
-                            alpha = if (app.packageName == hiddenPackage) 0f else 1f
+                            alpha = if (placement.key == hiddenKey) 0f else 1f
                         },
                     ) {
-                        CanvasAppIcon(app, v, picked = app.packageName == pickedPackage)
+                        if (folder != null) {
+                            CanvasFolderIcon(
+                                folder,
+                                folder.packages.mapNotNull { apps[it] },
+                                folderPhotos[folder.id],
+                                v,
+                                picked = placement.key == pickedKey,
+                            )
+                        } else if (app != null) {
+                            CanvasAppIcon(app, v, picked = placement.key == pickedKey)
+                        }
                     }
                 }
             }
@@ -582,6 +642,34 @@ private fun CanvasAppIcon(app: LauncherApp, v: Float, picked: Boolean) {
             Spacer(Modifier.height((4f * v).dp))
             Text(
                 app.label,
+                color = GlassText,
+                fontSize = canvasLabelSize(v).sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CanvasFolderIcon(folder: Folder, apps: List<LauncherApp>, photo: ImageBitmap?, v: Float, picked: Boolean) {
+    val box = canvasIconBox(v)
+    Column(
+        Modifier
+            .width(canvasCellWidth(v).dp)
+            .graphicsLayer {
+                val s = if (picked) 1.14f else 1f
+                scaleX = s
+                scaleY = s
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        FolderGlyph(apps, box.dp, photo)
+        if (canvasLabelVisible(v)) {
+            Spacer(Modifier.height((4f * v).dp))
+            Text(
+                folder.name,
                 color = GlassText,
                 fontSize = canvasLabelSize(v).sp,
                 maxLines = 1,

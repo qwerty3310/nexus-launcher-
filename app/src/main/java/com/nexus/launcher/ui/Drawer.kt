@@ -13,6 +13,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,6 +53,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,10 +64,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -74,6 +80,7 @@ import androidx.compose.ui.unit.sp
 import com.nexus.launcher.data.FavApp
 import com.nexus.launcher.data.FavEntry
 import com.nexus.launcher.data.FavFolder
+import com.nexus.launcher.data.Folder
 import com.nexus.launcher.data.LauncherApp
 import com.nexus.launcher.data.UsageInfo
 import kotlinx.coroutines.launch
@@ -110,9 +117,13 @@ internal fun AppDrawer(
     onClose: () -> Unit,
     onModeChange: (DrawerMode) -> Unit,
     onLaunch: (LauncherApp) -> Unit,
-    onOpenFolder: (FavFolder) -> Unit,
+    onOpenFolder: (Folder, Rect) -> Unit,
     onAppMenu: (LauncherApp) -> Unit,
-    onFolderMenu: (FavFolder) -> Unit,
+    onFolderMenu: (Folder) -> Unit,
+    folders: Map<String, Folder>,
+    photos: Map<String, ImageBitmap>,
+    hover: HoverTarget?,
+    onTileBounds: (String, Rect?) -> Unit,
     dragPayload: DragPayload?,
     onDragStart: (DragPayload, Offset) -> Unit,
     onDrag: (Offset) -> Unit,
@@ -142,12 +153,17 @@ internal fun AppDrawer(
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottomMargin = if (imeBottom > 0.dp) imeBottom + 8.dp else navBottom + 92.dp
 
-    val favEntries = remember(favorites, appsByPkg, searchText) {
+    val favEntries = remember(favorites, appsByPkg, folders, searchText) {
         if (searchText.isBlank()) favorites else favorites.filter { entry ->
             when (entry) {
                 is FavApp -> appsByPkg[entry.packageName]?.label?.contains(searchText, ignoreCase = true) == true
-                is FavFolder -> entry.name.contains(searchText, ignoreCase = true) ||
-                    entry.packages.any { appsByPkg[it]?.label?.contains(searchText, ignoreCase = true) == true }
+                is FavFolder -> {
+                    val folder = folders[entry.id]
+                    folder != null && (
+                        folder.name.contains(searchText, ignoreCase = true) ||
+                            folder.packages.any { appsByPkg[it]?.label?.contains(searchText, ignoreCase = true) == true }
+                        )
+                }
             }
         }
     }
@@ -307,6 +323,10 @@ internal fun AppDrawer(
                         onOpenFolder = onOpenFolder,
                         onAppMenu = onAppMenu,
                         onFolderMenu = onFolderMenu,
+                        folders = folders,
+                        photos = photos,
+                        hover = hover,
+                        onTileBounds = onTileBounds,
                         onDragStart = onDragStart,
                         onDrag = onDrag,
                         onDragEnd = onDragEnd,
@@ -326,8 +346,10 @@ internal fun AppDrawer(
                                 key = app.packageName,
                                 label = app.label,
                                 dimmed = (dragPayload as? DragApp)?.app?.packageName == app.packageName,
+                                hover = null,
+                                onBounds = null,
                                 scrolling = { allState.isScrollInProgress },
-                                onTap = { onLaunch(app) },
+                                onTap = { _ -> onLaunch(app) },
                                 onMenu = { onAppMenu(app) },
                                 onDragStart = { onDragStart(DragApp(app, DragSource.PANEL_ALL), it) },
                                 onDrag = onDrag,
@@ -387,9 +409,13 @@ private fun FavoritesPage(
     dragPayload: DragPayload?,
     isEmptyList: Boolean,
     onLaunch: (LauncherApp) -> Unit,
-    onOpenFolder: (FavFolder) -> Unit,
+    onOpenFolder: (Folder, Rect) -> Unit,
     onAppMenu: (LauncherApp) -> Unit,
-    onFolderMenu: (FavFolder) -> Unit,
+    onFolderMenu: (Folder) -> Unit,
+    folders: Map<String, Folder>,
+    photos: Map<String, ImageBitmap>,
+    hover: HoverTarget?,
+    onTileBounds: (String, Rect?) -> Unit,
     onDragStart: (DragPayload, Offset) -> Unit,
     onDrag: (Offset) -> Unit,
     onDragEnd: (Offset) -> Unit,
@@ -402,7 +428,7 @@ private fun FavoritesPage(
             verticalArrangement = Arrangement.Center,
         ) {
             Text(
-                if (isEmptyList) "Избранное пока пусто" else "Ничего не найдено",
+                if (isEmptyList) "Здесь пока пусто" else "Ничего не найдено",
                 color = GlassText,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Medium,
@@ -431,6 +457,7 @@ private fun FavoritesPage(
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         items(entries, key = { it.key }) { entry ->
+            val tileHover = if (hover != null && hover.key == entry.key) hover else null
             when (entry) {
                 is FavApp -> {
                     val app = appsByPkg[entry.packageName]
@@ -439,8 +466,10 @@ private fun FavoritesPage(
                             key = entry.key,
                             label = app.label,
                             dimmed = (dragPayload as? DragApp)?.app?.packageName == app.packageName,
+                            hover = tileHover,
+                            onBounds = { rect -> onTileBounds(entry.key, rect) },
                             scrolling = { state.isScrollInProgress },
-                            onTap = { onLaunch(app) },
+                            onTap = { _ -> onLaunch(app) },
                             onMenu = { onAppMenu(app) },
                             onDragStart = { onDragStart(DragApp(app, DragSource.PANEL_FAVORITES), it) },
                             onDrag = onDrag,
@@ -452,19 +481,26 @@ private fun FavoritesPage(
                     }
                 }
 
-                is FavFolder -> TileFrame(
-                    key = entry.key,
-                    label = entry.name,
-                    dimmed = (dragPayload as? DragFolder)?.folder?.id == entry.id,
-                    scrolling = { state.isScrollInProgress },
-                    onTap = { onOpenFolder(entry) },
-                    onMenu = { onFolderMenu(entry) },
-                    onDragStart = { onDragStart(DragFolder(entry, DragSource.PANEL_FAVORITES), it) },
-                    onDrag = onDrag,
-                    onDragEnd = onDragEnd,
-                    onDragCancel = onDragCancel,
-                ) {
-                    FolderGlyph(entry.packages.mapNotNull { appsByPkg[it] }, 48.dp)
+                is FavFolder -> {
+                    val folder = folders[entry.id]
+                    if (folder != null) {
+                        TileFrame(
+                            key = entry.key,
+                            label = folder.name,
+                            dimmed = (dragPayload as? DragFolder)?.folder?.id == folder.id,
+                            hover = tileHover,
+                            onBounds = { rect -> onTileBounds(entry.key, rect) },
+                            scrolling = { state.isScrollInProgress },
+                            onTap = { rect -> onOpenFolder(folder, rect) },
+                            onMenu = { onFolderMenu(folder) },
+                            onDragStart = { onDragStart(DragFolder(folder, DragSource.PANEL_FAVORITES), it) },
+                            onDrag = onDrag,
+                            onDragEnd = onDragEnd,
+                            onDragCancel = onDragCancel,
+                        ) {
+                            FolderGlyph(folder.packages.mapNotNull { appsByPkg[it] }, 48.dp, photos[folder.id])
+                        }
+                    }
                 }
             }
         }
@@ -476,8 +512,10 @@ private fun TileFrame(
     key: Any,
     label: String,
     dimmed: Boolean,
+    hover: HoverTarget?,
+    onBounds: ((Rect?) -> Unit)?,
     scrolling: () -> Boolean,
-    onTap: () -> Unit,
+    onTap: (Rect) -> Unit,
     onMenu: () -> Unit,
     onDragStart: (Offset) -> Unit,
     onDrag: (Offset) -> Unit,
@@ -486,6 +524,11 @@ private fun TileFrame(
     icon: @Composable () -> Unit,
 ) {
     var picked by remember { mutableStateOf(false) }
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    if (onBounds != null) {
+        DisposableEffect(key) { onDispose { onBounds(null) } }
+    }
+    val ring = if (hover != null && hover.merge) Amber else Cyan
     Column(
         Modifier
             .fillMaxWidth()
@@ -496,10 +539,19 @@ private fun TileFrame(
                 alpha = if (dimmed) 0.3f else 1f
             }
             .clip(RoundedCornerShape(18.dp))
+            .then(
+                if (hover != null) {
+                    Modifier.background(ring.copy(alpha = 0.16f)).border(if (hover.merge) 2.dp else 1.dp, ring, RoundedCornerShape(18.dp))
+                } else Modifier,
+            )
+            .onGloballyPositioned {
+                bounds = it.boundsInRoot()
+                onBounds?.invoke(bounds)
+            }
             .pressAndDrag(
                 key = key,
                 blocked = scrolling,
-                onTap = onTap,
+                onTap = { onTap(bounds) },
                 onLongPress = { picked = true },
                 onLongPressRelease = {
                     picked = false

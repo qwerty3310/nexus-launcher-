@@ -51,6 +51,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 internal val Night = Color(0xFF07111E)
 internal val Ice = Color(0xFFBFEAFF)
 internal val Cyan = Color(0xFF69CFFF)
+internal val Amber = Color(0xFFFFC857)
 internal val GlassText = Color(0xFFF4F9FF)
 internal val MutedText = Color(0xFFB7C7D8)
 
@@ -93,14 +94,16 @@ internal fun Modifier.liquidGlass(
     radius: Dp = 28.dp,
     strength: Float = 1f,
     blur: Boolean = true,
+    blurScale: Float = 1f,
 ): Modifier {
     val p = LocalGlass.current
     val backdrop = LocalBackdrop.current
     val light = LocalLight.current
     val shape = RoundedCornerShape(radius * p.cornerScale)
-    val useBlur = blur && backdrop != null && p.blurRadiusPx > 0.5f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val blurPx = p.blurRadiusPx * blurScale
+    val useBlur = blur && backdrop != null && blurPx > 0.5f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val blurLayer = if (useBlur) rememberGraphicsLayer() else null
-    val blurEffect = remember(p.blurRadiusPx) { BlurEffect(p.blurRadiusPx, p.blurRadiusPx, TileMode.Clamp) }
+    val blurEffect = remember(blurPx) { BlurEffect(blurPx, blurPx, TileMode.Clamp) }
     var origin by remember { mutableStateOf(Offset.Zero) }
     val a = (p.opacity * strength).coerceIn(0.2f, 1.7f)
     val hi = p.highlight
@@ -116,7 +119,7 @@ internal fun Modifier.liquidGlass(
             val cr = CornerRadius(radius.toPx() * p.cornerScale)
 
             if (blurLayer != null && backdrop != null) {
-                val pad = p.blurRadiusPx * 2f
+                val pad = blurPx * 2f
                 blurLayer.renderEffect = blurEffect
                 blurLayer.record(
                     size = IntSize(

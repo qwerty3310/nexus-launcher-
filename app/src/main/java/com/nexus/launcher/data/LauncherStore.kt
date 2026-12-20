@@ -11,7 +11,11 @@ data class CanvasPlacement(
     val y: Float,
     /** Footprint on the desktop grid: 4 = normal (4x4 cells), 2 = smallest (2x2), 6 = largest (6x6). */
     val sizeCells: Int = 4,
-)
+    /** Set for a folder shortcut; packageName is empty then. */
+    val folderId: String? = null,
+) {
+    val key: String get() = if (folderId != null) "f:$folderId" else "a:$packageName"
+}
 
 data class WidgetPlacement(
     val appWidgetId: Int,
@@ -30,7 +34,8 @@ data class FavApp(val packageName: String) : FavEntry {
     override val key: String get() = "a:$packageName"
 }
 
-data class FavFolder(val id: String, val name: String, val packages: List<String>) : FavEntry {
+/** Reference to a folder of the shared folder registry (a folder can also sit on the desktop). */
+data class FavFolder(val id: String) : FavEntry {
     override val key: String get() = "f:$id"
 }
 
@@ -65,16 +70,7 @@ class LauncherStore(private val context: Context) {
             val item = json.getJSONObject(i)
             when (item.optString("t")) {
                 "app" -> result.add(FavApp(item.getString("p")))
-                "folder" -> {
-                    val arr = item.getJSONArray("p")
-                    result.add(
-                        FavFolder(
-                            id = item.getString("id"),
-                            name = item.optString("n", "Папка"),
-                            packages = List(arr.length()) { index -> arr.getString(index) },
-                        ),
-                    )
-                }
+                "folder" -> result.add(FavFolder(item.getString("id")))
             }
         }
         result as List<FavEntry>
@@ -85,14 +81,63 @@ class LauncherStore(private val context: Context) {
         entries.forEach { entry ->
             when (entry) {
                 is FavApp -> json.put(JSONObject().put("t", "app").put("p", entry.packageName))
-                is FavFolder -> json.put(
-                    JSONObject().put("t", "folder").put("id", entry.id).put("n", entry.name)
-                        .put("p", JSONArray(entry.packages)),
-                )
+                is FavFolder -> json.put(JSONObject().put("t", "folder").put("id", entry.id))
             }
         }
         prefs.edit().putString(KEY_FAVORITES, json.toString()).apply()
     }
+
+    // ---- Folder registry ----------------------------------------------------------------------------
+
+    fun loadFolders(): List<Folder> {
+        val result = ArrayList<Folder>()
+        runCatching {
+            val json = JSONArray(prefs.getString(KEY_FOLDERS, "[]"))
+            for (i in 0 until json.length()) {
+                val item = json.getJSONObject(i)
+                val arr = item.getJSONArray("p")
+                result.add(
+                    Folder(
+                        id = item.getString("id"),
+                        name = item.optString("n", "Папка"),
+                        packages = List(arr.length()) { index -> arr.getString(index) },
+                        paged = item.optBoolean("paged", false),
+                        hasPhoto = item.optBoolean("photo", false),
+                    ),
+                )
+            }
+        }
+        // Folders created by the previous version lived inside the favorites list: pick them up once.
+        runCatching {
+            val json = JSONArray(prefs.getString(KEY_FAVORITES, "[]"))
+            for (i in 0 until json.length()) {
+                val item = json.getJSONObject(i)
+                if (item.optString("t") == "folder" && item.has("p") && result.none { it.id == item.getString("id") }) {
+                    val arr = item.getJSONArray("p")
+                    result.add(Folder(item.getString("id"), item.optString("n", "Папка"), List(arr.length()) { index -> arr.getString(index) }))
+                }
+            }
+        }
+        return result
+    }
+
+    fun saveFolders(folders: List<Folder>) {
+        val json = JSONArray()
+        folders.forEach { folder ->
+            json.put(
+                JSONObject().apply {
+                    put("id", folder.id)
+                    put("n", folder.name)
+                    put("p", JSONArray(folder.packages))
+                    put("paged", folder.paged)
+                    put("photo", folder.hasPhoto)
+                },
+            )
+        }
+        prefs.edit().putString(KEY_FOLDERS, json.toString()).apply()
+    }
+
+    fun folderPhotoFile(id: String): File = File(context.filesDir, "folder_$id.jpg")
 
     /** Packages the launcher has already seen. null means this is the very first start. */
     fun loadKnownPackages(): Set<String>? {
@@ -114,10 +159,11 @@ class LauncherStore(private val context: Context) {
         List(json.length()) { index ->
             val item = json.getJSONObject(index)
             CanvasPlacement(
-                packageName = item.getString("package"),
+                packageName = item.optString("package", ""),
                 x = item.getDouble("x").toFloat(),
                 y = item.getDouble("y").toFloat(),
                 sizeCells = item.optInt("s", 4).coerceIn(2, 6),
+                folderId = item.optString("fid", "").ifEmpty { null },
             )
         }
     }.getOrDefault(emptyList())
@@ -131,6 +177,7 @@ class LauncherStore(private val context: Context) {
                     put("x", placement.x.toDouble())
                     put("y", placement.y.toDouble())
                     put("s", placement.sizeCells)
+                    put("fid", placement.folderId ?: "")
                 },
             )
         }
@@ -226,6 +273,7 @@ class LauncherStore(private val context: Context) {
     companion object {
         private const val KEY_FAVORITES = "favorites_v2"
         private const val KEY_KNOWN = "known_packages"
+        private const val KEY_FOLDERS = "folders_v3"
         private const val KEY_PLACEMENTS = "placements"
         private const val KEY_WIDGETS = "widgets"
         private const val KEY_KEEP_POSITION = "keep_position"
@@ -245,24 +293,4 @@ class LauncherStore(private val context: Context) {
         private const val KEY_CAMERA_ZOOM = "camera_zoom"
         private const val KEY_WALLPAPER_VERSION = "wallpaper_version"
     }
-}
-
-/** Removes duplicates and uninstalled apps; folders with a single app dissolve, empty ones disappear. */
-fun normalizeFavorites(list: List<FavEntry>, installed: Set<String>): List<FavEntry> {
-    val seen = HashSet<String>()
-    val out = ArrayList<FavEntry>()
-    for (entry in list) {
-        when (entry) {
-            is FavApp -> if (entry.packageName in installed && seen.add(entry.packageName)) out.add(entry)
-            is FavFolder -> {
-                val kept = entry.packages.filter { it in installed && seen.add(it) }
-                when {
-                    kept.isEmpty() -> Unit
-                    kept.size == 1 -> out.add(FavApp(kept[0]))
-                    else -> out.add(entry.copy(packages = kept))
-                }
-            }
-        }
-    }
-    return out
 }

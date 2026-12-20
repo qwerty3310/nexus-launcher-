@@ -76,6 +76,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nexus.launcher.data.CanvasPlacement
+import com.nexus.launcher.data.Folder
 import com.nexus.launcher.data.GraphicsMode
 import com.nexus.launcher.data.LauncherApp
 import com.nexus.launcher.data.LauncherSettings
@@ -135,6 +137,7 @@ internal fun BottomGlassSheet(
                     alpha = progress
                 }
                 .liquidGlass(30.dp, 1f)
+                .blockTouches()
                 .then(if (fullHeight) Modifier.height(maxHeight) else Modifier.heightIn(max = maxHeight))
                 .padding(18.dp),
         ) {
@@ -232,23 +235,21 @@ internal fun AppActionsSheet(state: AppMenuState, actions: AppMenuActions, onDis
         }
         if (state.canvasSize != null) SizeChips(state.canvasSize, actions.onCanvasSize)
         HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
-        if (!state.inFavorites && state.folderId == null) {
+        if (!state.inFavorites) {
             SheetAction(Icons.Rounded.Add, "Добавить в Избранное", "Новые ярлыки появятся в конце списка", actions.onAddFavorite)
-        }
-        if (state.inFavorites || state.folderId != null) {
+        } else {
             SheetAction(Icons.Rounded.Delete, "Убрать из Избранного", "Приложение останется установленным", actions.onRemoveFavorite)
-        }
-        if (state.inFavorites) {
             SheetAction(Icons.Rounded.Add, "Закрепить в Dock", "Поставить в нижнюю панель", actions.onPinDock)
             if (state.favoriteIndex > 0) SheetAction(Icons.Rounded.KeyboardArrowDown, "Переместить выше", "Ближе к началу списка", actions.onMoveUp)
             if (state.favoriteIndex in 0 until state.favoritesCount - 1) {
                 SheetAction(Icons.Rounded.KeyboardArrowDown, "Переместить ниже", "Ближе к концу списка", actions.onMoveDown)
             }
+        }
+        if (state.folderId == null) {
             SheetAction(Icons.Rounded.Folder, "Создать папку…", "Собрать несколько приложений вместе", actions.onCreateFolder)
             if (state.hasFolders) SheetAction(Icons.Rounded.Folder, "Добавить в папку…", "Выбрать существующую папку", actions.onAddToFolder)
-        }
-        if (state.folderId != null) {
-            SheetAction(Icons.Rounded.Folder, "Убрать из папки", "Вернуть в список Избранного", actions.onRemoveFromFolder)
+        } else {
+            SheetAction(Icons.Rounded.Folder, "Убрать из папки", "Ярлык вернётся туда, где была папка", actions.onRemoveFromFolder)
         }
         HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
         SheetAction(Icons.Rounded.Info, "О приложении", "Открыть системные сведения Android", actions.onInfo)
@@ -281,20 +282,73 @@ private fun SizeChips(current: Int, onSelect: (Int) -> Unit) {
     }
 }
 
+internal data class FolderMenuState(
+    val folder: Folder,
+    /** Non-null when the folder is on the desktop: its size in cells. */
+    val canvasSize: Int?,
+    val inFavorites: Boolean,
+)
+
+internal class FolderMenuActions(
+    val onOpen: () -> Unit,
+    val onEdit: () -> Unit,
+    val onCanvasSize: (Int) -> Unit,
+    val onPaged: (Boolean) -> Unit,
+    val onPickPhoto: () -> Unit,
+    val onRemovePhoto: () -> Unit,
+    val onPlaceOnCanvas: () -> Unit,
+    val onRemoveFromCanvas: () -> Unit,
+    val onAddToFavorites: () -> Unit,
+    val onRemoveFromFavorites: () -> Unit,
+    val onDissolve: () -> Unit,
+)
+
 @Composable
-internal fun FolderMenuSheet(
-    name: String,
-    onOpen: () -> Unit,
-    onEdit: () -> Unit,
-    onDissolve: () -> Unit,
-    onRemove: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    BottomGlassSheet(title = name, onDismiss = onDismiss) {
-        SheetAction(Icons.Rounded.Folder, "Открыть папку", "", onOpen)
-        SheetAction(Icons.Rounded.Edit, "Изменить папку", "Название и состав", onEdit)
-        SheetAction(Icons.Rounded.Apps, "Расформировать", "Приложения вернутся в список Избранного", onDissolve)
-        SheetAction(Icons.Rounded.Delete, "Убрать из Избранного", "Папка и её ярлыки исчезнут из списка", onRemove, danger = true)
+private fun ModeChips(paged: Boolean, onSelect: (Boolean) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Если в папке больше девяти приложений", color = GlassText, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(false to "Прокрутка", true to "Страницы").forEach { (value, title) ->
+                val selected = value == paged
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (selected) Cyan else Color.White.copy(alpha = 0.10f))
+                        .clickable { onSelect(value) }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(title, color = if (selected) Night else GlassText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun FolderActionsSheet(state: FolderMenuState, actions: FolderMenuActions, onDismiss: () -> Unit) {
+    BottomGlassSheet(title = state.folder.name, onDismiss = onDismiss) {
+        SheetAction(Icons.Rounded.Folder, "Открыть папку", "", actions.onOpen)
+        SheetAction(Icons.Rounded.Edit, "Название и состав", "Переименовать, добавить и убрать приложения", actions.onEdit)
+        if (state.canvasSize != null) SizeChips(state.canvasSize, actions.onCanvasSize)
+        ModeChips(state.folder.paged, actions.onPaged)
+        SheetAction(Icons.Rounded.Wallpaper, "Своя фотография", "Показывать фото вместо значков приложений", actions.onPickPhoto)
+        if (state.folder.hasPhoto) {
+            SheetAction(Icons.Rounded.Delete, "Убрать фотографию", "Вернуть сетку из девяти значков", actions.onRemovePhoto)
+        }
+        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+        if (state.canvasSize != null) {
+            SheetAction(Icons.Rounded.Delete, "Убрать с рабочего стола", "Папка и её приложения останутся", actions.onRemoveFromCanvas)
+        } else {
+            SheetAction(Icons.Rounded.Home, "Разместить на рабочем столе", "Добавить папку на бесконечный холст", actions.onPlaceOnCanvas)
+        }
+        if (state.inFavorites) {
+            SheetAction(Icons.Rounded.Delete, "Убрать из Избранного", "Папка и её приложения останутся", actions.onRemoveFromFavorites)
+        } else {
+            SheetAction(Icons.Rounded.Add, "Добавить в Избранное", "Папку можно будет закрепить в Dock", actions.onAddToFavorites)
+        }
+        SheetAction(Icons.Rounded.Apps, "Расформировать", "Приложения станут отдельными ярлыками", actions.onDissolve, danger = true)
     }
 }
 
@@ -302,6 +356,9 @@ internal data class FolderEditorState(
     val folderId: String?,
     val initialName: String,
     val initiallySelected: Set<String>,
+    /** For a new folder: where it appears on the desktop and/or in Favorites. */
+    val canvas: CanvasPlacement? = null,
+    val favoriteIndex: Int? = null,
 )
 
 @Composable
@@ -313,7 +370,14 @@ internal fun FolderEditorSheet(
 ) {
     var name by remember { mutableStateOf(state.initialName) }
     var selected by remember { mutableStateOf(state.initiallySelected) }
-    BottomGlassSheet(title = if (state.folderId == null) "Новая папка" else "Изменить папку", onDismiss = onDismiss) {
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(candidates, query) { candidates.filter { it.label.contains(query, ignoreCase = true) } }
+    BottomGlassSheet(
+        title = if (state.folderId == null) "Новая папка" else "Изменить папку",
+        onDismiss = onDismiss,
+        scroll = false,
+        fullHeight = true,
+    ) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(alpha = 0.18f)).padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -332,28 +396,56 @@ internal fun FolderEditorSheet(
                 },
             )
         }
-        Text("Выберите минимум два приложения", color = MutedText, fontSize = 11.sp)
-        candidates.forEach { app ->
-            val checked = app.packageName in selected
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable {
-                    selected = if (checked) selected - app.packageName else selected + app.packageName
-                }.padding(horizontal = 4.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Image(app.icon, null, Modifier.size(34.dp), contentScale = ContentScale.Fit)
-                Spacer(Modifier.width(12.dp))
-                Text(app.label, color = GlassText, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Checkbox(checked = checked, onCheckedChange = {
-                    selected = if (checked) selected - app.packageName else selected + app.packageName
-                })
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(alpha = 0.18f)).padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.Search, null, tint = MutedText)
+            Spacer(Modifier.width(8.dp))
+            BasicTextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = GlassText),
+                modifier = Modifier.weight(1f),
+                decorationBox = { inner ->
+                    Box {
+                        if (query.isEmpty()) Text("Поиск приложений", color = MutedText.copy(alpha = 0.8f), fontSize = 14.sp)
+                        inner()
+                    }
+                },
+            )
+        }
+        Text(
+            "Выбрано: ${selected.size}. Нужно минимум два приложения. Приложение из другой папки или со стола переедет сюда.",
+            color = MutedText,
+            fontSize = 11.sp,
+            modifier = Modifier.padding(vertical = 6.dp),
+        )
+        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            items(filtered, key = { it.packageName }) { app ->
+                val checked = app.packageName in selected
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable {
+                        selected = if (checked) selected - app.packageName else selected + app.packageName
+                    }.padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Image(app.icon, null, Modifier.size(34.dp), contentScale = ContentScale.Fit)
+                    Spacer(Modifier.width(12.dp))
+                    Text(app.label, color = GlassText, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Checkbox(checked = checked, onCheckedChange = {
+                        selected = if (checked) selected - app.packageName else selected + app.packageName
+                    })
+                }
             }
         }
         Button(
             onClick = { onConfirm(name, candidates.map { it.packageName }.filter { it in selected }) },
             enabled = selected.size >= 2,
             colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Night),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         ) { Text(if (state.folderId == null) "Создать папку" else "Сохранить") }
     }
 }
@@ -433,74 +525,6 @@ internal fun WallpaperSheet(
                 Text("Фон двигается медленнее ярлыков и создаёт глубину", color = MutedText, fontSize = 10.sp)
             }
             Switch(checked = parallax, onCheckedChange = onParallaxChange)
-        }
-    }
-}
-
-@Composable
-internal fun FolderPopup(
-    name: String,
-    apps: List<LauncherApp>,
-    onDismiss: () -> Unit,
-    onLaunch: (LauncherApp) -> Unit,
-    onMenu: (LauncherApp) -> Unit,
-    onEdit: () -> Unit,
-) {
-    ModalLayer(onDismiss = onDismiss, dim = 0.42f) { progress ->
-        Column(
-            Modifier
-                .align(Alignment.Center)
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .graphicsLayer {
-                    val s = 0.9f + 0.1f * progress
-                    scaleX = s
-                    scaleY = s
-                    alpha = progress
-                }
-                .liquidGlass(34.dp, 1f)
-                .heightIn(max = 470.dp)
-                .padding(18.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(name, color = GlassText, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                IconButton(onClick = onEdit) { Icon(Icons.Rounded.Edit, "Изменить папку", tint = GlassText) }
-                IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, "Закрыть", tint = GlassText) }
-            }
-            Spacer(Modifier.height(8.dp))
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(4),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                items(apps, key = { it.packageName }) { app ->
-                    var picked by remember { mutableStateOf(false) }
-                    Column(
-                        Modifier.fillMaxWidth()
-                            .graphicsLayer {
-                                val s = if (picked) 1.1f else 1f
-                                scaleX = s
-                                scaleY = s
-                            }
-                            .clip(RoundedCornerShape(18.dp))
-                            .pressAndDrag(
-                                key = app.packageName,
-                                onTap = { onLaunch(app) },
-                                onLongPress = { picked = true },
-                                onLongPressRelease = { picked = false; onMenu(app) },
-                                onDragStart = { picked = false },
-                                onDragCancel = { picked = false },
-                                onDragEnd = { picked = false },
-                            )
-                            .padding(vertical = 3.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Image(app.icon, app.label, Modifier.size(48.dp), contentScale = ContentScale.Fit)
-                        Text(app.label, color = GlassText, fontSize = 10.sp, maxLines = 2, textAlign = TextAlign.Center, lineHeight = 12.sp)
-                    }
-                }
-            }
         }
     }
 }

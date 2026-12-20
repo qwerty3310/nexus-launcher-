@@ -58,7 +58,9 @@ import com.nexus.launcher.data.CanvasPlacement
 import com.nexus.launcher.data.FavApp
 import com.nexus.launcher.data.FavEntry
 import com.nexus.launcher.data.FavFolder
+import com.nexus.launcher.data.Folder
 import com.nexus.launcher.data.GraphicsMode
+import com.nexus.launcher.data.Layout
 import com.nexus.launcher.data.LauncherApp
 import com.nexus.launcher.data.LauncherSettings
 import com.nexus.launcher.data.LauncherStore
@@ -70,8 +72,20 @@ import com.nexus.launcher.data.importWallpaper
 import com.nexus.launcher.data.loadLauncherApps
 import com.nexus.launcher.data.loadUsage
 import com.nexus.launcher.data.loadWallpaperBitmap
-import com.nexus.launcher.data.normalizeFavorites
+import com.nexus.launcher.data.addAppToFolder
+import com.nexus.launcher.data.createFolder
+import com.nexus.launcher.data.dissolve
+import com.nexus.launcher.data.importSquarePhoto
+import com.nexus.launcher.data.leaveFolder
+import com.nexus.launcher.data.mergeOnCanvas
+import com.nexus.launcher.data.mergeOnFavorites
+import com.nexus.launcher.data.normalized
+import com.nexus.launcher.data.releaseApp
+import com.nexus.launcher.data.reorderInFolder
+import com.nexus.launcher.data.updateFolder
+import com.nexus.launcher.data.updateFolderMeta
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -95,6 +109,7 @@ fun NexusLauncherApp(activity: MainActivity) {
     var appsLoaded by remember { mutableStateOf(AppRepository.apps.isNotEmpty()) }
     var appsDirty by remember { mutableStateOf(true) }
     var favorites by remember { mutableStateOf(store.loadFavorites()) }
+    var folders by remember { mutableStateOf(store.loadFolders()) }
     var placements by remember { mutableStateOf(store.loadPlacements()) }
     var widgets by remember { mutableStateOf(store.loadWidgets()) }
     var settings by remember { mutableStateOf(store.loadSettings()) }
@@ -121,8 +136,16 @@ fun NexusLauncherApp(activity: MainActivity) {
     var sortMode by remember { mutableStateOf(SortMode.NAME) }
     var descending by remember { mutableStateOf(false) }
     var menuTarget by remember { mutableStateOf<LauncherApp?>(null) }
-    var folderMenu by remember { mutableStateOf<FavFolder?>(null) }
+    var folderMenuId by remember { mutableStateOf<String?>(null) }
     var openFolderId by remember { mutableStateOf<String?>(null) }
+    var folderVisible by remember { mutableStateOf(false) }
+    var folderOrigin by remember { mutableStateOf<Rect?>(null) }
+    var folderCardBounds by remember { mutableStateOf(Rect.Zero) }
+    var photoFolderId by remember { mutableStateOf<String?>(null) }
+    var photoVersion by remember { mutableIntStateOf(0) }
+    val folderPhotos = remember { mutableStateMapOf<String, ImageBitmap>() }
+    val favTileBounds = remember { mutableStateMapOf<String, Rect>() }
+    val folderTileBounds = remember { mutableStateMapOf<String, Rect>() }
     var folderEditor by remember { mutableStateOf<FolderEditorState?>(null) }
     var folderChooserFor by remember { mutableStateOf<String?>(null) }
     var editSheetOpen by remember { mutableStateOf(false) }
@@ -142,21 +165,39 @@ fun NexusLauncherApp(activity: MainActivity) {
 
     val latestSettings by rememberUpdatedState(settings)
     val appByPackage = remember(apps) { apps.associateBy { it.packageName } }
+    val folderMap = remember(folders) { folders.associateBy { it.id } }
 
     // ---- Apps -------------------------------------------------------------------------------------
 
     fun installedSet(): Set<String> = apps.mapTo(HashSet()) { it.packageName }
 
-    fun commitFavorites(next: List<FavEntry>) {
-        val cleaned = if (appsLoaded) normalizeFavorites(next, installedSet()) else next
-        favorites = cleaned
-        store.saveFavorites(cleaned)
+    fun layoutNow() = Layout(favorites, placements, folders)
+
+    /** Applies a new layout after making it consistent (see Layout.normalized) and saves what changed. */
+    fun commitLayout(next: Layout) {
+        val cleaned = next.normalized(if (appsLoaded) installedSet() else null)
+        val removedFolders = folders.map { it.id } - cleaned.folders.map { it.id }.toSet()
+        removedFolders.forEach { id ->
+            store.folderPhotoFile(id).delete()
+            folderPhotos.remove(id)
+        }
+        if (cleaned.favorites != favorites) {
+            favorites = cleaned.favorites
+            store.saveFavorites(cleaned.favorites)
+        }
+        if (cleaned.placements != placements) {
+            placements = cleaned.placements
+            store.savePlacements(cleaned.placements)
+        }
+        if (cleaned.folders != folders) {
+            folders = cleaned.folders
+            store.saveFolders(cleaned.folders)
+        }
     }
 
-    fun commitPlacements(next: List<CanvasPlacement>) {
-        placements = next
-        store.savePlacements(next)
-    }
+    fun commitFavorites(next: List<FavEntry>) = commitLayout(layoutNow().copy(favorites = next))
+
+    fun commitPlacements(next: List<CanvasPlacement>) = commitLayout(layoutNow().copy(placements = next))
 
     fun commitWidgets(next: List<WidgetPlacement>) {
         widgets = next
@@ -180,13 +221,7 @@ fun NexusLauncherApp(activity: MainActivity) {
         }
         // First start: Dock and Favorites stay empty, we only remember what already exists.
         store.saveKnownPackages(installed)
-        val cleaned = normalizeFavorites(next, installed)
-        if (cleaned != favorites) {
-            favorites = cleaned
-            store.saveFavorites(cleaned)
-        }
-        val keptPlacements = placements.filter { it.packageName in installed }
-        if (keptPlacements.size != placements.size) commitPlacements(keptPlacements)
+        commitLayout(Layout(next, placements, folders))
     }
 
     fun refreshApps() {
@@ -218,7 +253,7 @@ fun NexusLauncherApp(activity: MainActivity) {
         }
         runCatching { activity.startActivity(intent) }.onFailure { notice = "Не удалось открыть приложение" }
         drawerOpen = false
-        openFolderId = null
+        folderVisible = false
     }
 
     fun openAppInfo(app: LauncherApp) {
@@ -253,21 +288,15 @@ fun NexusLauncherApp(activity: MainActivity) {
         }
     }
 
-    // ---- Favorites / Dock / folders ---------------------------------------------------------------
+    // ---- Favorites / Dock ---------------------------------------------------------------------------
 
-    fun removePkg(list: List<FavEntry>, pkg: String): List<FavEntry> = list.map { entry ->
-        when (entry) {
-            is FavApp -> entry
-            is FavFolder -> entry.copy(packages = entry.packages.filter { it != pkg })
-        }
-    }.filterNot { it is FavApp && it.packageName == pkg }
+    fun removeTopApp(list: List<FavEntry>, pkg: String): List<FavEntry> =
+        list.filterNot { it is FavApp && it.packageName == pkg }
 
-    fun inFavorites(pkg: String): Boolean = favorites.any {
-        (it is FavApp && it.packageName == pkg) || (it is FavFolder && pkg in it.packages)
-    }
+    fun inFavorites(pkg: String): Boolean = favorites.any { it is FavApp && it.packageName == pkg }
 
     fun pinToDock(pkg: String, index: Int? = null) {
-        val without = removePkg(favorites, pkg)
+        val without = removeTopApp(favorites, pkg)
         val target = (index ?: if (without.size < DOCK_SIZE) without.size else DOCK_SIZE - 1).coerceIn(0, without.size)
         commitFavorites(without.toMutableList().apply { add(target, FavApp(pkg)) })
     }
@@ -276,7 +305,7 @@ fun NexusLauncherApp(activity: MainActivity) {
         if (!inFavorites(pkg)) commitFavorites(favorites + FavApp(pkg))
     }
 
-    fun removeFromFavorites(pkg: String) = commitFavorites(removePkg(favorites, pkg))
+    fun removeFromFavorites(pkg: String) = commitFavorites(removeTopApp(favorites, pkg))
 
     fun moveEntry(key: String, index: Int) {
         val entry = favorites.firstOrNull { it.key == key } ?: return
@@ -284,60 +313,7 @@ fun NexusLauncherApp(activity: MainActivity) {
         commitFavorites(without.toMutableList().apply { add(index.coerceIn(0, size), entry) })
     }
 
-    fun createFolder(name: String, pkgs: List<String>) {
-        if (pkgs.size < 2) {
-            notice = "В папке должно быть минимум два приложения"
-            return
-        }
-        val firstIndex = favorites.indexOfFirst { it is FavApp && it.packageName in pkgs }
-        var base: List<FavEntry> = favorites
-        for (pkg in pkgs) base = removePkg(base, pkg)
-        val baseKeys = base.map { it.key }.toSet()
-        val position = if (firstIndex >= 0) favorites.take(firstIndex).count { it.key in baseKeys } else base.size
-        val folder = FavFolder(UUID.randomUUID().toString().take(8), name.ifBlank { "Папка" }, pkgs)
-        commitFavorites(base.toMutableList().apply { add(position.coerceIn(0, size), folder) })
-    }
-
-    fun updateFolder(id: String, name: String, pkgs: List<String>) {
-        val old = (favorites.firstOrNull { it is FavFolder && it.id == id } as? FavFolder)?.packages ?: emptyList()
-        val removed = old.filter { it !in pkgs }
-        var base: List<FavEntry> = favorites
-        for (pkg in pkgs) if (pkg !in old) base = removePkg(base, pkg)
-        base = base.map { entry ->
-            if (entry is FavFolder && entry.id == id) entry.copy(name = name.ifBlank { "Папка" }, packages = pkgs) else entry
-        }
-        val folderIndex = base.indexOfFirst { it is FavFolder && it.id == id }
-        commitFavorites(
-            base.toMutableList().apply {
-                addAll(if (folderIndex >= 0) folderIndex + 1 else size, removed.map { FavApp(it) })
-            },
-        )
-    }
-
-    fun addToFolder(folderId: String, pkg: String) {
-        val without = removePkg(favorites, pkg)
-        commitFavorites(
-            without.map { entry ->
-                if (entry is FavFolder && entry.id == folderId) entry.copy(packages = entry.packages + pkg) else entry
-            },
-        )
-    }
-
-    fun removeFromFolder(folderId: String, pkg: String) {
-        val without = removePkg(favorites, pkg)
-        val folderIndex = without.indexOfFirst { it is FavFolder && it.id == folderId }
-        commitFavorites(
-            without.toMutableList().apply { add(if (folderIndex >= 0) folderIndex + 1 else size, FavApp(pkg)) },
-        )
-    }
-
-    fun dissolveFolder(id: String) {
-        commitFavorites(
-            favorites.flatMap { entry ->
-                if (entry is FavFolder && entry.id == id) entry.packages.map { FavApp(it) } else listOf(entry)
-            },
-        )
-    }
+    fun newFolderId(): String = UUID.randomUUID().toString().take(8)
 
     // ---- Canvas -----------------------------------------------------------------------------------
 
@@ -352,31 +328,39 @@ fun NexusLauncherApp(activity: MainActivity) {
     fun viewCenterWorld(): Offset = rootToWorld(Offset(viewport.width / 2f, viewport.height / 2f))
 
     fun placeOnCanvasAt(pkg: String, world: Offset) {
-        val size = placements.firstOrNull { it.packageName == pkg }?.sizeCells ?: ICON_CELLS
-        // The moved icon goes to the end of the list, so it is drawn on top of anything it overlaps.
-        commitPlacements(placements.filter { it.packageName != pkg } + CanvasPlacement(pkg, world.x, world.y, size))
+        val size = placements.firstOrNull { it.key == "a:$pkg" }?.sizeCells ?: ICON_CELLS
+        // An app on the desktop is never also inside a folder; the moved icon goes last, so it is drawn on top.
+        val base = layoutNow().leaveFolder(pkg)
+        commitLayout(base.copy(placements = base.placements.filterNot { it.key == "a:$pkg" } + CanvasPlacement(pkg, world.x, world.y, size)))
     }
 
-    fun resizeIcon(pkg: String, cells: Int) {
-        val current = placements.firstOrNull { it.packageName == pkg } ?: return
+    fun placeFolderOnCanvasAt(folderId: String, world: Offset) {
+        val size = placements.firstOrNull { it.folderId == folderId }?.sizeCells ?: ICON_CELLS
+        commitPlacements(placements.filterNot { it.folderId == folderId } + CanvasPlacement("", world.x, world.y, size, folderId))
+    }
+
+    fun resizeIcon(key: String, cells: Int) {
+        val current = placements.firstOrNull { it.key == key } ?: return
         if (current.sizeCells == cells) return
         val center = Offset(current.x, current.y)
         val target = if (settings.gridSnap) snapBlock(center, cells) else center
         commitPlacements(
-            placements.map { if (it.packageName == pkg) it.copy(x = target.x, y = target.y, sizeCells = cells) else it },
+            placements.map { if (it.key == key) it.copy(x = target.x, y = target.y, sizeCells = cells) else it },
         )
     }
 
     // Where the dragged icon is drawn: slightly above the finger, so that is also where it lands.
     fun dropAnchor(p: Offset): Offset = Offset(p.x, p.y - 22.4f * density)
 
-    fun removeFromCanvas(pkg: String) = commitPlacements(placements.filter { it.packageName != pkg })
+    fun removeFromCanvas(pkg: String) = commitPlacements(placements.filterNot { it.key == "a:$pkg" })
+
+    fun removeFolderFromCanvas(id: String) = commitPlacements(placements.filterNot { it.folderId == id })
 
     // Cells that are already used. Only automatic placement avoids them; icons you drop yourself may overlap.
-    fun occupiedCells(ignorePkg: String?): Set<Cell> {
+    fun occupiedCells(ignoreKey: String?): Set<Cell> {
         val cells = HashSet<Cell>()
         placements.forEach {
-            if (it.packageName != ignorePkg) cells.addAll(blockCells(blockOrigin(Offset(it.x, it.y), it.sizeCells), it.sizeCells))
+            if (it.key != ignoreKey) cells.addAll(blockCells(blockOrigin(Offset(it.x, it.y), it.sizeCells), it.sizeCells))
         }
         widgets.forEach { cells.addAll(rectCells(it.x, it.y, it.widthDp, it.heightDp)) }
         return cells
@@ -412,6 +396,50 @@ fun NexusLauncherApp(activity: MainActivity) {
         }
         commitPlacements(arranged)
         notice = "Ярлыки выровнены по сетке и больше не перекрываются"
+    }
+
+    // ---- Folders ------------------------------------------------------------------------------------
+
+    /** Desktop spots next to a folder, used when its apps are released onto the desktop. */
+    fun releaseSpots(folder: CanvasPlacement, pkgs: List<String>): List<CanvasPlacement> {
+        val taken = occupiedCells(null).toMutableSet()
+        return pkgs.map { pkg ->
+            val spot = nearestFreeSpot(Offset(folder.x, folder.y), ICON_CELLS, taken)
+            taken.addAll(blockCells(blockOrigin(spot, ICON_CELLS), ICON_CELLS))
+            CanvasPlacement(pkg, spot.x, spot.y, ICON_CELLS)
+        }
+    }
+
+    fun createFolderFrom(state: FolderEditorState, name: String, pkgs: List<String>) {
+        commitLayout(layoutNow().createFolder(newFolderId(), name.ifBlank { "Папка" }, pkgs, state.canvas, state.favoriteIndex))
+    }
+
+    fun updateFolderFrom(id: String, name: String, pkgs: List<String>) {
+        val onCanvas = placements.firstOrNull { it.folderId == id }
+        val removed = folders.firstOrNull { it.id == id }?.packages?.filter { it !in pkgs } ?: emptyList()
+        val released = if (onCanvas != null) releaseSpots(onCanvas, removed) else emptyList()
+        commitLayout(layoutNow().updateFolder(id, name.ifBlank { "Папка" }, pkgs, released))
+    }
+
+    fun addToFolder(folderId: String, pkg: String) = commitLayout(layoutNow().addAppToFolder(folderId, pkg))
+
+    fun removeFromFolder(folderId: String, pkg: String) {
+        val onCanvas = placements.firstOrNull { it.folderId == folderId }
+        val canvas = if (onCanvas != null) releaseSpots(onCanvas, listOf(pkg)).firstOrNull() else null
+        commitLayout(layoutNow().releaseApp(folderId, pkg, canvas))
+    }
+
+    fun dissolveFolder(id: String) {
+        val folder = folders.firstOrNull { it.id == id } ?: return
+        val onCanvas = placements.firstOrNull { it.folderId == id }
+        val apps = if (onCanvas != null) releaseSpots(onCanvas, folder.packages) else emptyList()
+        commitLayout(layoutNow().dissolve(id, apps))
+    }
+
+    fun openFolder(id: String, origin: Rect?) {
+        openFolderId = id
+        folderOrigin = origin
+        folderVisible = true
     }
 
     fun showOverview() {
@@ -751,7 +779,8 @@ fun NexusLauncherApp(activity: MainActivity) {
         if (activity.homeSignal > 0) {
             drawerOpen = false
             menuTarget = null
-            folderMenu = null
+            folderMenuId = null
+            folderVisible = false
             openFolderId = null
             folderEditor = null
             folderChooserFor = null
@@ -786,34 +815,146 @@ fun NexusLauncherApp(activity: MainActivity) {
     fun overTrash(p: Offset): Boolean =
         trashBounds != Rect.Zero && Rect(trashBounds.left - 24f, trashBounds.top - 24f, trashBounds.right + 24f, trashBounds.bottom + 24f).contains(p)
 
+    fun draggedKey(payload: DragPayload): String = when (payload) {
+        is DragApp -> "a:${payload.app.packageName}"
+        is DragFolder -> "f:${payload.folder.id}"
+    }
+
+    /** A desktop shortcut whose centre is within one cell of the dragged one: dropping merges them. */
+    fun canvasMergeTarget(world: Offset, payload: DragPayload): CanvasPlacement? {
+        if (payload !is DragApp) return null
+        val own = draggedKey(payload)
+        return placements.filter { it.key != own }
+            .minByOrNull { (it.x - world.x) * (it.x - world.x) + (it.y - world.y) * (it.y - world.y) }
+            ?.takeIf { abs(it.x - world.x) <= CELL_X && abs(it.y - world.y) <= CELL_Y }
+    }
+
+    /** A Dock slot with something in it whose centre the finger is on: dropping merges into a folder. */
+    fun dockMergeEntry(slot: Int, p: Offset, payload: DragPayload): FavEntry? {
+        if (payload !is DragApp) return null
+        val rect = dockSlotBounds[slot] ?: return null
+        val entry = favorites.getOrNull(slot) ?: return null
+        val c = rect.center
+        val centred = abs(p.x - c.x) <= rect.width * 0.27f && abs(p.y - c.y) <= rect.height * 0.35f
+        val ok = entry is FavFolder || (entry is FavApp && entry.packageName != payload.app.packageName)
+        return if (centred && ok) entry else null
+    }
+
+    /** The Favorites tile under the finger while dragging inside the Favorites list. */
+    fun favHoverAt(p: Offset, payload: DragPayload?): HoverTarget? {
+        if (!drawerOpen || payload == null) return null
+        val selfKey = when (payload) {
+            is DragApp -> if (payload.source == DragSource.PANEL_FAVORITES) "a:${payload.app.packageName}" else return null
+            is DragFolder -> if (payload.source == DragSource.PANEL_FAVORITES) "f:${payload.folder.id}" else return null
+        }
+        for ((key, rect) in favTileBounds) {
+            if (key == selfKey || !rect.contains(p)) continue
+            val c = rect.center
+            val centred = abs(p.x - c.x) <= rect.width * 0.26f && abs(p.y - c.y) <= rect.height * 0.26f
+            val target = favorites.firstOrNull { it.key == key }
+            val canMerge = payload is DragApp &&
+                (target is FavFolder || (target is FavApp && target.packageName != payload.app.packageName))
+            return HoverTarget(key, centred && canMerge)
+        }
+        return null
+    }
+
+    /** The app tile under the finger while dragging inside the open folder. */
+    fun folderHoverAt(p: Offset, payload: DragPayload?): String? {
+        if (payload !is DragApp || payload.source != DragSource.FOLDER || openFolderId == null) return null
+        if (!folderCardBounds.contains(p)) return null
+        for ((pkg, rect) in folderTileBounds) {
+            if (pkg != payload.app.packageName && rect.contains(p)) return pkg
+        }
+        return null
+    }
+
     fun handleDrop(payload: DragPayload, p: Offset) {
-        val slot = dockSlotAt(p)
         val trash = overTrash(p) && payload.canTrash()
+
+        // Inside the Favorites list: merge into a folder (centre) or reorder.
+        val hover = favHoverAt(p, payload)
+        if (hover != null && !trash) {
+            if (hover.merge && payload is DragApp) {
+                commitLayout(layoutNow().mergeOnFavorites(hover.key, payload.app.packageName, newFolderId(), "Папка", true))
+            } else {
+                val index = favorites.indexOfFirst { it.key == hover.key }
+                if (index >= 0) moveEntry(draggedKey(payload), index)
+            }
+            return
+        }
+
+        // Inside the open folder: reorder, otherwise nothing happens.
+        if (payload is DragApp && payload.source == DragSource.FOLDER && openFolderId != null && folderCardBounds.contains(p) && !trash) {
+            val target = folderHoverAt(p, payload)
+            val folderId = payload.folderId
+            if (target != null && folderId != null) {
+                val index = folders.firstOrNull { it.id == folderId }?.packages?.indexOf(target) ?: -1
+                if (index >= 0) commitLayout(layoutNow().reorderInFolder(folderId, payload.app.packageName, index))
+            }
+            return
+        }
+
+        val slot = dockSlotAt(p)
         when (payload) {
-            is DragApp -> when {
-                trash -> when (payload.source) {
-                    DragSource.CANVAS -> removeFromCanvas(payload.app.packageName)
-                    DragSource.DOCK, DragSource.PANEL_FAVORITES -> removeFromFavorites(payload.app.packageName)
-                    DragSource.PANEL_ALL -> Unit
-                }
+            is DragApp -> {
+                val pkg = payload.app.packageName
+                when {
+                    trash -> when (payload.source) {
+                        DragSource.CANVAS -> removeFromCanvas(pkg)
+                        DragSource.DOCK, DragSource.PANEL_FAVORITES -> removeFromFavorites(pkg)
+                        DragSource.FOLDER -> commitLayout(layoutNow().leaveFolder(pkg))
+                        DragSource.PANEL_ALL -> Unit
+                    }
 
-                slot != null -> {
-                    if (payload.source == DragSource.CANVAS) removeFromCanvas(payload.app.packageName)
-                    pinToDock(payload.app.packageName, slot)
-                }
+                    slot != null -> {
+                        val mergeEntry = dockMergeEntry(slot, p, payload)
+                        if (mergeEntry != null) {
+                            val consume = payload.source == DragSource.DOCK || payload.source == DragSource.PANEL_FAVORITES
+                            commitLayout(layoutNow().mergeOnFavorites(mergeEntry.key, pkg, newFolderId(), "Папка", consume))
+                        } else {
+                            var layout = layoutNow()
+                            if (payload.source == DragSource.CANVAS) layout = layout.copy(placements = layout.placements.filterNot { it.key == "a:$pkg" })
+                            if (payload.source == DragSource.FOLDER) layout = layout.leaveFolder(pkg)
+                            commitLayout(layout)
+                            pinToDock(pkg, slot)
+                        }
+                    }
 
-                else -> {
-                    val world = rootToWorld(dropAnchor(p))
-                    val cells = placements.firstOrNull { it.packageName == payload.app.packageName }?.sizeCells ?: ICON_CELLS
-                    val target = if (settings.gridSnap) snapBlock(world, cells) else world
-                    placeOnCanvasAt(payload.app.packageName, target)
+                    else -> {
+                        val world = rootToWorld(dropAnchor(p))
+                        val target = canvasMergeTarget(world, payload)
+                        if (target != null) {
+                            commitLayout(layoutNow().mergeOnCanvas(target.key, pkg, newFolderId(), "Папка"))
+                        } else {
+                            val cells = placements.firstOrNull { it.key == "a:$pkg" }?.sizeCells ?: ICON_CELLS
+                            placeOnCanvasAt(pkg, if (settings.gridSnap) snapBlock(world, cells) else world)
+                        }
+                    }
                 }
             }
 
-            is DragFolder -> when {
-                trash -> commitFavorites(favorites.filterNot { it.key == payload.folder.key })
-                slot != null -> moveEntry(payload.folder.key, slot)
-                else -> notice = "Папки живут только в Избранном и Dock"
+            is DragFolder -> {
+                val id = payload.folder.id
+                when {
+                    trash -> when (payload.source) {
+                        DragSource.CANVAS -> removeFolderFromCanvas(id)
+                        DragSource.DOCK, DragSource.PANEL_FAVORITES -> commitFavorites(favorites.filterNot { it.key == "f:$id" })
+                        else -> Unit
+                    }
+
+                    slot != null -> {
+                        if (payload.source == DragSource.CANVAS) removeFolderFromCanvas(id)
+                        val without = favorites.filterNot { it.key == "f:$id" }
+                        commitFavorites(without.toMutableList().apply { add(slot.coerceIn(0, size), FavFolder(id)) })
+                    }
+
+                    else -> {
+                        val world = rootToWorld(dropAnchor(p))
+                        val cells = placements.firstOrNull { it.folderId == id }?.sizeCells ?: ICON_CELLS
+                        placeFolderOnCanvasAt(id, if (settings.gridSnap) snapBlock(world, cells) else world)
+                    }
+                }
             }
         }
         if (payload.fromPanel()) drawerOpen = false
@@ -895,37 +1036,131 @@ fun NexusLauncherApp(activity: MainActivity) {
     val useBackdrop = settings.graphicsMode != GraphicsMode.SAVER &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && settings.blurIntensity > 0.02f
 
-    val dragFromPanel = drag.payload?.fromPanel() == true
+    val allAppsDrag by remember {
+        derivedStateOf { drag.payload.let { it is DragApp && it.source == DragSource.PANEL_ALL } }
+    }
+    val offTile by remember {
+        derivedStateOf {
+            val payload = drag.payload
+            val fromFavorites = (payload is DragApp && payload.source == DragSource.PANEL_FAVORITES) ||
+                (payload is DragFolder && payload.source == DragSource.PANEL_FAVORITES)
+            fromFavorites && favHoverAt(drag.pointer, payload) == null
+        }
+    }
+    var offTileDwell by remember { mutableStateOf(false) }
+    LaunchedEffect(offTile) {
+        if (offTile) {
+            delay(280)
+            offTileDwell = true
+        } else {
+            offTileDwell = false
+        }
+    }
     val panelFade by animateFloatAsState(
-        targetValue = if (dragFromPanel) 0f else 1f,
+        targetValue = if (allAppsDrag) 0f else if (offTileDwell) 0.12f else 1f,
         animationSpec = glassSpec(glassParams.animScale, 180),
         label = "panelFade",
     )
+    val outsideFolder by remember {
+        derivedStateOf {
+            val payload = drag.payload
+            payload is DragApp && payload.source == DragSource.FOLDER && !folderCardBounds.contains(drag.pointer)
+        }
+    }
+    var outsideFolderDwell by remember { mutableStateOf(false) }
+    LaunchedEffect(outsideFolder) {
+        if (outsideFolder) {
+            delay(150)
+            outsideFolderDwell = true
+        } else {
+            outsideFolderDwell = false
+        }
+    }
+    val folderFade by animateFloatAsState(
+        targetValue = if (outsideFolderDwell) 0.1f else 1f,
+        animationSpec = glassSpec(glassParams.animScale, 160),
+        label = "folderFade",
+    )
     val highlightSlot by remember { derivedStateOf { if (drag.payload != null) dockSlotAt(drag.pointer) else null } }
+    val highlightMerge by remember {
+        derivedStateOf {
+            val slot = dockSlotAt(drag.pointer)
+            val payload = drag.payload
+            slot != null && payload != null && dockMergeEntry(slot, drag.pointer, payload) != null
+        }
+    }
     val trashActive by remember { derivedStateOf { drag.payload != null && overTrash(drag.pointer) } }
+    val favHover by remember { derivedStateOf { favHoverAt(drag.pointer, drag.payload) } }
+    val folderHover by remember { derivedStateOf { folderHoverAt(drag.pointer, drag.payload) } }
     val dockEntries = favorites.take(DOCK_SIZE)
     val dropCell = remember {
         derivedStateOf {
             val payload = drag.payload
-            if (payload !is DragApp || !latestSettings.gridSnap) {
-                null
-            } else {
-                val pointer = drag.pointer
-                if (dockSlotAt(pointer) != null || overTrash(pointer)) {
-                    null
-                } else {
-                    val cells = placements.firstOrNull { it.packageName == payload.app.packageName }?.sizeCells ?: ICON_CELLS
-                    DropTarget(snapBlock(rootToWorld(dropAnchor(pointer)), cells), cells)
+            val pointer = drag.pointer
+            when {
+                payload == null -> null
+                dockSlotAt(pointer) != null || overTrash(pointer) -> null
+                favHoverAt(pointer, payload) != null -> null
+                folderHoverAt(pointer, payload) != null -> null
+                payload is DragApp && payload.source == DragSource.FOLDER && folderCardBounds.contains(pointer) -> null
+                else -> {
+                    val world = rootToWorld(dropAnchor(pointer))
+                    val mergeWith = canvasMergeTarget(world, payload)
+                    if (mergeWith != null) {
+                        DropTarget(Offset(mergeWith.x, mergeWith.y), mergeWith.sizeCells, true)
+                    } else if (!latestSettings.gridSnap) {
+                        null
+                    } else {
+                        val cells = when (payload) {
+                            is DragApp -> placements.firstOrNull { it.key == "a:${payload.app.packageName}" }?.sizeCells
+                            is DragFolder -> placements.firstOrNull { it.folderId == payload.folder.id }?.sizeCells
+                        } ?: ICON_CELLS
+                        DropTarget(snapBlock(world, cells), cells)
+                    }
                 }
             }
         }
     }
 
-    val hiddenCanvasPackage = (drag.payload as? DragApp)?.takeIf { it.source == DragSource.CANVAS }?.app?.packageName
+    val hiddenCanvasKey = when (val payload = drag.payload) {
+        is DragApp -> if (payload.source == DragSource.CANVAS) "a:${payload.app.packageName}" else null
+        is DragFolder -> if (payload.source == DragSource.CANVAS) "f:${payload.folder.id}" else null
+        null -> null
+    }
     val hiddenDockKey = when (val payload = drag.payload) {
         is DragApp -> if (payload.source == DragSource.DOCK) "a:${payload.app.packageName}" else null
-        is DragFolder -> if (payload.source == DragSource.DOCK) payload.folder.key else null
+        is DragFolder -> if (payload.source == DragSource.DOCK) "f:${payload.folder.id}" else null
         null -> null
+    }
+
+    // Folder photos are decoded once and kept in memory.
+    LaunchedEffect(folders.map { it.id to it.hasPhoto }, photoVersion) {
+        val wanted = folders.filter { it.hasPhoto }.map { it.id }.toSet()
+        folderPhotos.keys.filter { it !in wanted }.forEach { folderPhotos.remove(it) }
+        for (id in wanted) {
+            if (id !in folderPhotos) {
+                val bitmap = withContext(Dispatchers.IO) { loadWallpaperBitmap(store.folderPhotoFile(id)) }
+                if (bitmap != null) folderPhotos[id] = bitmap
+            }
+        }
+    }
+
+    val folderPhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        val id = photoFolderId
+        photoFolderId = null
+        if (uri != null && id != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { importSquarePhoto(activity, uri, store.folderPhotoFile(id)) }
+                if (ok) {
+                    folderPhotos.remove(id)
+                    commitLayout(layoutNow().updateFolderMeta(id) { it.copy(hasPhoto = true) })
+                    photoVersion += 1
+                    notice = "Фотография папки обновлена"
+                } else {
+                    notice = "Не удалось загрузить картинку"
+                }
+            }
+        }
     }
 
     MaterialTheme(
@@ -970,7 +1205,9 @@ fun NexusLauncherApp(activity: MainActivity) {
                             widgetHost = widgetHost,
                             widgetManager = widgetManager,
                             settings = settings,
-                            hiddenPackage = hiddenCanvasPackage,
+                            folders = folderMap,
+                            folderPhotos = folderPhotos,
+                            hiddenKey = hiddenCanvasKey,
                             selectedWidgetId = selectedWidgetId,
                             onSelectWidget = { selectWidget(it) },
                             onWidgetMove = { id, dx, dy -> moveWidget(id, dx, dy) },
@@ -979,9 +1216,21 @@ fun NexusLauncherApp(activity: MainActivity) {
                             onWidgetGestureEnd = { snapWidget(it) },
                             dropHighlight = dropCell,
                             gridVisible = drag.payload != null || selectedWidgetId != null,
-                            onLaunch = { launchApp(it) },
-                            onItemMenu = { menuTarget = it },
-                            onItemDragStart = { app, p -> dragStart(DragApp(app, DragSource.CANVAS), p) },
+                            onItemTap = { placement, rect ->
+                                val folderId = placement.folderId
+                                if (folderId != null) openFolder(folderId, rect) else appByPackage[placement.packageName]?.let { launchApp(it) }
+                            },
+                            onItemMenu = { placement ->
+                                val folderId = placement.folderId
+                                if (folderId != null) folderMenuId = folderId else menuTarget = appByPackage[placement.packageName]
+                            },
+                            onItemDragStart = { placement, p ->
+                                val folder = placement.folderId?.let { folderMap[it] }
+                                val app = appByPackage[placement.packageName]
+                                if (folder != null) dragStart(DragFolder(folder, DragSource.CANVAS), p)
+                                else if (app != null) dragStart(DragApp(app, DragSource.CANVAS), p)
+                            },
+                            onFolderPinchOpen = { placement, rect -> placement.folderId?.let { openFolder(it, rect) } },
                             onItemDrag = { dragMove(it) },
                             onItemDragEnd = { dragEnd(it) },
                             onItemDragCancel = { dragCancel() },
@@ -998,7 +1247,10 @@ fun NexusLauncherApp(activity: MainActivity) {
                 DockBar(
                     entries = dockEntries,
                     appsByPkg = appByPackage,
+                    folders = folderMap,
+                    photos = folderPhotos,
                     highlightSlot = highlightSlot,
+                    highlightMerge = highlightMerge,
                     hiddenKey = hiddenDockKey,
                     onOpenDrawer = {
                         drawerOpen = true
@@ -1010,9 +1262,9 @@ fun NexusLauncherApp(activity: MainActivity) {
                         notice = "Перетащите значок на Dock или зажмите его и выберите «Добавить в Избранное»"
                     },
                     onTapApp = { launchApp(it) },
-                    onTapFolder = { openFolderId = it.id },
+                    onOpenFolder = { folder, rect -> openFolder(folder.id, rect) },
                     onMenuApp = { menuTarget = it },
-                    onMenuFolder = { folderMenu = it },
+                    onMenuFolder = { folderMenuId = it.id },
                     onDragStart = { payload, p -> dragStart(payload, p) },
                     onDrag = { dragMove(it) },
                     onDragEnd = { dragEnd(it) },
@@ -1046,9 +1298,13 @@ fun NexusLauncherApp(activity: MainActivity) {
                     onClose = { drawerOpen = false },
                     onModeChange = { drawerMode = it },
                     onLaunch = { launchApp(it) },
-                    onOpenFolder = { openFolderId = it.id },
+                    onOpenFolder = { folder, rect -> openFolder(folder.id, rect) },
                     onAppMenu = { menuTarget = it },
-                    onFolderMenu = { folderMenu = it },
+                    onFolderMenu = { folderMenuId = it.id },
+                    folders = folderMap,
+                    photos = folderPhotos,
+                    hover = favHover,
+                    onTileBounds = { key, rect -> if (rect == null) favTileBounds.remove(key) else favTileBounds[key] = rect },
                     dragPayload = drag.payload,
                     onDragStart = { payload, p -> dragStart(payload, p) },
                     onDrag = { dragMove(it) },
@@ -1065,18 +1321,33 @@ fun NexusLauncherApp(activity: MainActivity) {
 
                 // ---- Modal windows: each one blocks every window below it --------------------------------
 
-                val openFolder = favorites.firstOrNull { it is FavFolder && it.id == openFolderId } as? FavFolder
-                if (openFolder != null) {
+                val popupFolder = openFolderId?.let { folderMap[it] }
+                if (popupFolder != null) {
                     FolderPopup(
-                        name = openFolder.name,
-                        apps = openFolder.packages.mapNotNull { appByPackage[it] },
-                        onDismiss = { openFolderId = null },
+                        folder = popupFolder,
+                        apps = popupFolder.packages.mapNotNull { appByPackage[it] },
+                        visible = folderVisible,
+                        origin = folderOrigin,
+                        fade = folderFade,
+                        dragPayload = drag.payload,
+                        hoverPackage = folderHover,
+                        onRequestClose = { folderVisible = false },
+                        onClosed = { openFolderId = null },
                         onLaunch = { launchApp(it) },
-                        onMenu = { menuTarget = it },
+                        onAppMenu = { menuTarget = it },
                         onEdit = {
-                            folderEditor = FolderEditorState(openFolder.id, openFolder.name, openFolder.packages.toSet())
+                            folderEditor = FolderEditorState(popupFolder.id, popupFolder.name, popupFolder.packages.toSet())
                         },
+                        onCardBounds = { folderCardBounds = it },
+                        onTileBounds = { pkg, rect -> if (rect == null) folderTileBounds.remove(pkg) else folderTileBounds[pkg] = rect },
+                        onDragStart = { payload, p -> dragStart(payload, p) },
+                        onDrag = { dragMove(it) },
+                        onDragEnd = { dragEnd(it) },
+                        onDragCancel = { dragCancel() },
                     )
+                } else if (openFolderId != null) {
+                    // the folder disappeared (dissolved) while it was open
+                    LaunchedEffect(openFolderId) { openFolderId = null }
                 }
 
                 if (editSheetOpen) {
@@ -1179,18 +1450,18 @@ fun NexusLauncherApp(activity: MainActivity) {
                 menuTarget?.let { app ->
                     val pkg = app.packageName
                     val topIndex = favorites.indexOfFirst { it is FavApp && it.packageName == pkg }
-                    val folderId = (favorites.firstOrNull { it is FavFolder && pkg in it.packages } as? FavFolder)?.id
+                    val folderId = folders.firstOrNull { pkg in it.packages }?.id
                     AppActionsSheet(
                         state = AppMenuState(
                             app = app,
                             inFavorites = topIndex >= 0,
                             folderId = folderId,
-                            onCanvas = placements.any { it.packageName == pkg },
+                            onCanvas = placements.any { it.key == "a:$pkg" },
                             dockIndex = if (topIndex in 0 until DOCK_SIZE) topIndex else -1,
-                            hasFolders = favorites.any { it is FavFolder },
+                            hasFolders = folders.isNotEmpty(),
                             favoritesCount = favorites.size,
                             favoriteIndex = topIndex,
-                            canvasSize = placements.firstOrNull { it.packageName == pkg }?.sizeCells,
+                            canvasSize = placements.firstOrNull { it.key == "a:$pkg" }?.sizeCells,
                         ),
                         actions = AppMenuActions(
                             onOpen = {
@@ -1209,7 +1480,7 @@ fun NexusLauncherApp(activity: MainActivity) {
                             },
                             onCanvasSize = { cells ->
                                 menuTarget = null
-                                resizeIcon(pkg, cells)
+                                resizeIcon("a:$pkg", cells)
                             },
                             onAddFavorite = {
                                 menuTarget = null
@@ -1235,7 +1506,15 @@ fun NexusLauncherApp(activity: MainActivity) {
                             },
                             onCreateFolder = {
                                 menuTarget = null
-                                folderEditor = FolderEditorState(null, "Новая папка", setOf(pkg))
+                                // The folder appears where this shortcut is: on the desktop or in Favorites.
+                                val onDesktop = placements.firstOrNull { it.key == "a:$pkg" }
+                                folderEditor = FolderEditorState(
+                                    folderId = null,
+                                    initialName = "Папка",
+                                    initiallySelected = setOf(pkg),
+                                    canvas = onDesktop,
+                                    favoriteIndex = if (onDesktop == null) (if (topIndex >= 0) topIndex else favorites.size) else null,
+                                )
                             },
                             onAddToFolder = {
                                 menuTarget = null
@@ -1262,32 +1541,69 @@ fun NexusLauncherApp(activity: MainActivity) {
                     )
                 }
 
-                folderMenu?.let { folder ->
-                    FolderMenuSheet(
-                        name = folder.name,
-                        onOpen = {
-                            folderMenu = null
-                            openFolderId = folder.id
-                        },
-                        onEdit = {
-                            folderMenu = null
-                            folderEditor = FolderEditorState(folder.id, folder.name, folder.packages.toSet())
-                        },
-                        onDissolve = {
-                            folderMenu = null
-                            dissolveFolder(folder.id)
-                        },
-                        onRemove = {
-                            folderMenu = null
-                            commitFavorites(favorites.filterNot { it.key == folder.key })
-                        },
-                        onDismiss = { folderMenu = null },
-                    )
+                folderMenuId?.let { id ->
+                    val folder = folderMap[id]
+                    if (folder != null) {
+                        val onDesktop = placements.firstOrNull { it.folderId == id }
+                        FolderActionsSheet(
+                            state = FolderMenuState(folder, onDesktop?.sizeCells, favorites.any { it is FavFolder && it.id == id }),
+                            actions = FolderMenuActions(
+                                onOpen = {
+                                    folderMenuId = null
+                                    openFolder(id, null)
+                                },
+                                onEdit = {
+                                    folderMenuId = null
+                                    folderEditor = FolderEditorState(id, folder.name, folder.packages.toSet())
+                                },
+                                onCanvasSize = { cells ->
+                                    folderMenuId = null
+                                    resizeIcon("f:$id", cells)
+                                },
+                                onPaged = { paged -> commitLayout(layoutNow().updateFolderMeta(id) { it.copy(paged = paged) }) },
+                                onPickPhoto = {
+                                    folderMenuId = null
+                                    photoFolderId = id
+                                    folderPhotoPicker.launch("image/*")
+                                },
+                                onRemovePhoto = {
+                                    folderMenuId = null
+                                    store.folderPhotoFile(id).delete()
+                                    folderPhotos.remove(id)
+                                    commitLayout(layoutNow().updateFolderMeta(id) { it.copy(hasPhoto = false) })
+                                },
+                                onPlaceOnCanvas = {
+                                    folderMenuId = null
+                                    placeFolderOnCanvasAt(id, freeSpotNear(viewCenterWorld()))
+                                    drawerOpen = false
+                                    notice = "Папка добавлена на рабочий стол"
+                                },
+                                onRemoveFromCanvas = {
+                                    folderMenuId = null
+                                    removeFolderFromCanvas(id)
+                                },
+                                onAddToFavorites = {
+                                    folderMenuId = null
+                                    commitFavorites(favorites + FavFolder(id))
+                                    notice = "Папка добавлена в Избранное"
+                                },
+                                onRemoveFromFavorites = {
+                                    folderMenuId = null
+                                    commitFavorites(favorites.filterNot { it is FavFolder && it.id == id })
+                                },
+                                onDissolve = {
+                                    folderMenuId = null
+                                    dissolveFolder(id)
+                                },
+                            ),
+                            onDismiss = { folderMenuId = null },
+                        )
+                    }
                 }
 
                 folderChooserFor?.let { pkg ->
                     FolderChooserSheet(
-                        folders = favorites.filterIsInstance<FavFolder>().map { it.id to it.name },
+                        folders = folders.map { it.id to it.name },
                         onPick = { id ->
                             folderChooserFor = null
                             addToFolder(id, pkg)
@@ -1297,23 +1613,19 @@ fun NexusLauncherApp(activity: MainActivity) {
                 }
 
                 folderEditor?.let { editor ->
-                    val currentPackages = (favorites.firstOrNull { it is FavFolder && it.id == editor.folderId } as? FavFolder)
-                        ?.packages ?: emptyList()
-                    val topLevel = favorites.filterIsInstance<FavApp>().map { it.packageName }
-                    val candidates = (currentPackages + topLevel + editor.initiallySelected).distinct()
-                        .mapNotNull { appByPackage[it] }
                     FolderEditorSheet(
                         state = editor,
-                        candidates = candidates,
+                        candidates = apps,
                         onConfirm = { name, selected ->
                             folderEditor = null
-                            if (editor.folderId == null) createFolder(name, selected) else updateFolder(editor.folderId, name, selected)
+                            val id = editor.folderId
+                            if (id == null) createFolderFrom(editor, name, selected) else updateFolderFrom(id, name, selected)
                         },
                         onDismiss = { folderEditor = null },
                     )
                 }
 
-                DragGhost(drag, appByPackage)
+                DragGhost(drag, appByPackage, folderPhotos)
 
                 notice?.let { message ->
                     NoticePill(

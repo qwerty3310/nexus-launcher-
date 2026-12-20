@@ -20,7 +20,7 @@ internal const val MAX_ICON_CELLS = 6
 internal typealias Cell = Pair<Int, Int>
 
 /** Where a dragged shortcut would land: centre of its block in world dp and the block size in cells. */
-internal data class DropTarget(val center: Offset, val cells: Int)
+internal data class DropTarget(val center: Offset, val cells: Int, val merge: Boolean = false)
 
 /** Top-left cell of the n x n block whose centre is closest to [center]. */
 internal fun blockOrigin(center: Offset, n: Int): Cell =
