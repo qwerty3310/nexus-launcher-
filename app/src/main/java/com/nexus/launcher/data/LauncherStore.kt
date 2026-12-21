@@ -23,6 +23,8 @@ data class WidgetPlacement(
     val y: Float,
     val widthDp: Float = 160f,
     val heightDp: Float = 110f,
+    /** Empty for a normal Android widget; otherwise the id of a built-in NEXUS widget. */
+    val kind: String = "",
 )
 
 /** One entry of the user's quick-access list ("Избранное"). The first six entries are mirrored in the Dock. */
@@ -194,6 +196,7 @@ class LauncherStore(private val context: Context) {
                 y = item.getDouble("y").toFloat(),
                 widthDp = item.optDouble("w", 160.0).toFloat(),
                 heightDp = item.optDouble("h", 110.0).toFloat(),
+                kind = item.optString("k", ""),
             )
         }
     }.getOrDefault(emptyList())
@@ -208,6 +211,7 @@ class LauncherStore(private val context: Context) {
                     put("y", widget.y.toDouble())
                     put("w", widget.widthDp.toDouble())
                     put("h", widget.heightDp.toDouble())
+                    put("k", widget.kind)
                 },
             )
         }

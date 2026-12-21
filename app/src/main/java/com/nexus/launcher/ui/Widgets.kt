@@ -261,7 +261,7 @@ internal fun WidgetItem(
 }
 
 @Composable
-private fun WidgetEditOverlay(
+internal fun WidgetEditOverlay(
     zoom: Float,
     onMove: (Float, Float) -> Unit,
     onResize: (Float, Float) -> Unit,
@@ -349,7 +349,10 @@ private fun WidgetEditOverlay(
 internal fun WidgetPickerSheet(
     options: List<WidgetOption>,
     loading: Boolean,
+    now: java.time.ZonedDateTime,
+    newYearPreview: Boolean,
     onPick: (WidgetOption) -> Unit,
+    onPickBuiltin: (BuiltinKind) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
@@ -388,7 +391,22 @@ internal fun WidgetPickerSheet(
         } else if (groups.isEmpty()) {
             Text("Виджеты не найдены", color = MutedText, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
         }
+        val builtins = BuiltinKind.entries.filter {
+            query.isBlank() || it.title.contains(query, ignoreCase = true) || "nexus".contains(query, ignoreCase = true)
+        }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (builtins.isNotEmpty()) {
+                item(key = "nexus-widgets") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Виджеты NEXUS", color = GlassText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(builtins, key = { it.id }) { kind ->
+                                BuiltinCard(kind, now, newYearPreview) { onPickBuiltin(kind) }
+                            }
+                        }
+                    }
+                }
+            }
             items(groups, key = { it.first().packageName }) { group ->
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(

@@ -533,6 +533,8 @@ internal fun WallpaperSheet(
 internal fun SettingsSheet(
     settings: LauncherSettings,
     usageAccess: Boolean,
+    newYearPreview: Boolean,
+    onNewYearPreviewChange: (Boolean) -> Unit,
     onSettingsChange: (LauncherSettings) -> Unit,
     onOpenUsageSettings: () -> Unit,
     onResetGlass: () -> Unit,
@@ -610,6 +612,15 @@ internal fun SettingsSheet(
                 )
             }
             if (!usageAccess) TextButton(onClick = onOpenUsageSettings) { Text("Открыть", color = Cyan) }
+        }
+        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+        // TEMPORARY: lets you see the New Year plaque without waiting for midnight. Remove before release.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Проверка: новогодняя плашка", color = GlassText, fontWeight = FontWeight.Medium)
+                Text("Показать поздравление на виджетах. Эта строка исчезнет перед релизом.", color = MutedText, fontSize = 11.sp)
+            }
+            Switch(newYearPreview, onNewYearPreviewChange)
         }
     }
 }

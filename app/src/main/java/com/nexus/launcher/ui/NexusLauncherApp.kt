@@ -123,6 +123,8 @@ fun NexusLauncherApp(activity: MainActivity) {
     var pendingSort by remember { mutableStateOf<SortMode?>(null) }
 
     val camera = remember { CameraController(scope) }
+    val now = rememberNow()
+    var newYearPreview by remember { mutableStateOf(false) }
     val light = remember { LightState() }
     val drag = remember { DragState() }
     val backdropLayer = rememberGraphicsLayer()
@@ -472,12 +474,7 @@ fun NexusLauncherApp(activity: MainActivity) {
     fun snapWidget(id: Int) {
         if (!settings.gridSnap) return
         val current = widgets.firstOrNull { it.appWidgetId == id } ?: return
-        val info = runCatching { widgetManager.getAppWidgetInfo(id) }.getOrNull()
-        val limits = if (info != null) {
-            widgetLimits(info, density, current.widthDp to current.heightDp)
-        } else {
-            listOf(current.widthDp, current.widthDp, current.heightDp, current.heightDp)
-        }
+        val limits = limitsOf(current)
         val newW = snapDim(current.widthDp, CELL_X, limits[0], limits[1])
         val newH = snapDim(current.heightDp, CELL_Y, limits[2], limits[3])
         widgets = widgets.map {
@@ -508,10 +505,16 @@ fun NexusLauncherApp(activity: MainActivity) {
         widgets = widgets.map { if (it.appWidgetId == id) it.copy(x = it.x + dx, y = it.y + dy) else it }
     }
 
+    fun limitsOf(widget: WidgetPlacement): List<Float> {
+        if (widget.kind.isNotEmpty()) return listOf(2 * CELL_X, 60 * CELL_X, 2 * CELL_Y, 60 * CELL_Y)
+        val info = runCatching { widgetManager.getAppWidgetInfo(widget.appWidgetId) }.getOrNull()
+            ?: return listOf(widget.widthDp, widget.widthDp, widget.heightDp, widget.heightDp)
+        return widgetLimits(info, density, widget.widthDp to widget.heightDp)
+    }
+
     fun resizeWidget(id: Int, dw: Float, dh: Float) {
         val current = widgets.firstOrNull { it.appWidgetId == id } ?: return
-        val info = widgetManager.getAppWidgetInfo(id) ?: return
-        val limits = widgetLimits(info, density, current.widthDp to current.heightDp)
+        val limits = limitsOf(current)
         val newW = (current.widthDp + dw).coerceIn(limits[0], max(limits[0], limits[1]))
         val newH = (current.heightDp + dh).coerceIn(limits[2], max(limits[2], limits[3]))
         widgets = widgets.map {
@@ -547,6 +550,10 @@ fun NexusLauncherApp(activity: MainActivity) {
             w = snapDim(defaultW, CELL_X, limits[0], limits[1])
             h = snapDim(defaultH, CELL_Y, limits[2], limits[3])
         }
+        placeNewWidget(id, "", w, h)
+    }
+
+    fun placeNewWidget(id: Int, kind: String, w: Float, h: Float) {
         val center = viewCenterWorld()
         var spot = center
         search@ for (ring in 0..10) {
@@ -568,10 +575,32 @@ fun NexusLauncherApp(activity: MainActivity) {
         if (settings.gridSnap) {
             spot = Offset(snapCenterAxis(spot.x, w, CELL_X), snapCenterAxis(spot.y, h, CELL_Y))
         }
-        commitWidgets(widgets + WidgetPlacement(id, spot.x, spot.y, w, h))
-        pushWidgetOptions(widgetManager, id, w, h)
+        commitWidgets(widgets + WidgetPlacement(id, spot.x, spot.y, w, h, kind))
+        if (kind.isEmpty()) pushWidgetOptions(widgetManager, id, w, h)
         selectedWidgetId = id
         notice = "Виджет добавлен. Перетащите его, измените размер или нажмите ✓"
+    }
+
+    fun addBuiltinWidget(kind: BuiltinKind) {
+        widgetPickerOpen = false
+        // Built-in widgets use negative ids, so they never clash with ids handed out by Android.
+        val id = min(-1000, widgets.minOfOrNull { it.appWidgetId } ?: -1000) - 1
+        var w = kind.width
+        var h = kind.height
+        if (settings.gridSnap) {
+            w = snapDim(w, CELL_X, 2 * CELL_X, 60 * CELL_X)
+            h = snapDim(h, CELL_Y, 2 * CELL_Y, 60 * CELL_Y)
+        }
+        placeNewWidget(id, kind.id, w, h)
+    }
+
+    fun openBuiltin(widget: WidgetPlacement) {
+        val intent = if (widget.kind == BuiltinKind.CALENDAR.id) {
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR)
+        } else {
+            Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS)
+        }
+        runCatching { activity.startActivity(intent) }.onFailure { notice = "Не нашёл подходящее приложение" }
     }
 
     fun configureOrFinish(id: Int) {
@@ -1214,6 +1243,9 @@ fun NexusLauncherApp(activity: MainActivity) {
                             onWidgetResize = { id, dw, dh -> resizeWidget(id, dw, dh) },
                             onWidgetRemove = { removeWidget(it) },
                             onWidgetGestureEnd = { snapWidget(it) },
+                            now = now,
+                            newYearPreview = newYearPreview,
+                            onBuiltinTap = { openBuiltin(it) },
                             dropHighlight = dropCell,
                             gridVisible = drag.payload != null || selectedWidgetId != null,
                             onItemTap = { placement, rect ->
@@ -1397,7 +1429,10 @@ fun NexusLauncherApp(activity: MainActivity) {
                     WidgetPickerSheet(
                         options = widgetOptions,
                         loading = widgetsLoading,
+                        now = now,
+                        newYearPreview = newYearPreview,
                         onPick = { addWidget(it) },
+                        onPickBuiltin = { addBuiltinWidget(it) },
                         onDismiss = { widgetPickerOpen = false },
                     )
                 }
@@ -1428,6 +1463,8 @@ fun NexusLauncherApp(activity: MainActivity) {
                     SettingsSheet(
                         settings = settings,
                         usageAccess = usageAccess,
+                        newYearPreview = newYearPreview,
+                        onNewYearPreviewChange = { newYearPreview = it },
                         onSettingsChange = {
                             settings = it
                             store.saveSettings(it)

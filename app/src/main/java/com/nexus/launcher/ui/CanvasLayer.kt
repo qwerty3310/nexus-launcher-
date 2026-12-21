@@ -64,6 +64,7 @@ import com.nexus.launcher.data.Folder
 import com.nexus.launcher.data.LauncherApp
 import com.nexus.launcher.data.LauncherSettings
 import com.nexus.launcher.data.WidgetPlacement
+import java.time.ZonedDateTime
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -88,6 +89,7 @@ internal fun canvasCellHeight(v: Float) =
 private sealed interface CanvasHit {
     class Item(val placement: CanvasPlacement, val app: LauncherApp?, val folder: Folder?) : CanvasHit
     object Widget : CanvasHit
+    class Builtin(val widget: WidgetPlacement) : CanvasHit
     object None : CanvasHit
 }
 
@@ -154,6 +156,9 @@ internal fun CanvasLayer(
     onWidgetResize: (Int, Float, Float) -> Unit,
     onWidgetRemove: (Int) -> Unit,
     onWidgetGestureEnd: (Int) -> Unit,
+    now: ZonedDateTime,
+    newYearPreview: Boolean,
+    onBuiltinTap: (WidgetPlacement) -> Unit,
     dropHighlight: State<DropTarget?>,
     gridVisible: Boolean,
     onItemTap: (CanvasPlacement, Rect) -> Unit,
@@ -181,6 +186,7 @@ internal fun CanvasLayer(
     val curSelected by rememberUpdatedState(selectedWidgetId)
     val cbSelect by rememberUpdatedState(onSelectWidget)
     val cbTap by rememberUpdatedState(onItemTap)
+    val cbBuiltinTap by rememberUpdatedState(onBuiltinTap)
     val curFolders by rememberUpdatedState(folders)
     val cbPinchOpen by rememberUpdatedState(onFolderPinchOpen)
     val cbMenu by rememberUpdatedState(onItemMenu)
@@ -250,7 +256,7 @@ internal fun CanvasLayer(
                         val sx = cx + w.x * dens * z
                         val sy = cy + w.y * dens * z
                         if (abs(pos.x - sx) <= w.widthDp * dens * z / 2f && abs(pos.y - sy) <= w.heightDp * dens * z / 2f) {
-                            return CanvasHit.Widget
+                            return if (w.kind.isNotEmpty()) CanvasHit.Builtin(w) else CanvasHit.Widget
                         }
                     }
                     return CanvasHit.None
@@ -292,6 +298,9 @@ internal fun CanvasLayer(
                             if (hit is CanvasHit.Item) {
                                 phase = 3
                                 pickedKey = hit.placement.key
+                            } else if (hit is CanvasHit.Builtin) {
+                                phase = 5
+                                cbSelect(hit.widget.appWidgetId)
                             } else {
                                 phase = 5
                                 cbBlankLong(screenToWorld(down.position))
@@ -358,13 +367,18 @@ internal fun CanvasLayer(
 
                         when (phase) {
                             0 -> {
-                                if (allUp) {
+                                if (event.changes.any { it.isConsumed }) {
+                                    // something on top (the widget editing frame) handles this touch
+                                    phase = 6
+                                } else if (allUp) {
                                     change.consume()
                                     if (curSelected != null) cbSelect(null)
                                     if (wasMoving) {
                                         // it only stopped the movement
                                     } else if (hit is CanvasHit.Item) {
                                         cbTap(hit.placement, itemRect(hit.placement))
+                                    } else if (hit is CanvasHit.Builtin) {
+                                        cbBuiltinTap(hit.widget)
                                     } else {
                                         val upTime = change.uptimeMillis
                                         if (upTime - lastTapTime < 300L && (change.position - lastTapPos).getDistance() < 90f) {
@@ -556,6 +570,30 @@ internal fun CanvasLayer(
                         onRemove = { onWidgetRemove(widget.appWidgetId) },
                         onDone = { onSelectWidget(null) },
                     )
+                }
+            }
+        }
+
+        widgets.forEach { widget ->
+            if (widget.kind.isNotEmpty()) {
+                key(widget.appWidgetId) {
+                    val builtin = BuiltinKind.of(widget.kind)
+                    if (builtin != null) {
+                        BuiltinWidgetItem(
+                            placement = widget,
+                            kind = builtin,
+                            camera = camera,
+                            viewport = viewport,
+                            selected = selectedWidgetId == widget.appWidgetId,
+                            now = now,
+                            newYearPreview = newYearPreview,
+                            onMove = { dx, dy -> onWidgetMove(widget.appWidgetId, dx, dy) },
+                            onResize = { dw, dh -> onWidgetResize(widget.appWidgetId, dw, dh) },
+                            onGestureEnd = { onWidgetGestureEnd(widget.appWidgetId) },
+                            onRemove = { onWidgetRemove(widget.appWidgetId) },
+                            onDone = { onSelectWidget(null) },
+                        )
+                    }
                 }
             }
         }
