@@ -471,6 +471,13 @@ fun NexusLauncherApp(activity: MainActivity) {
 
     // ---- Widgets ----------------------------------------------------------------------------------
 
+    fun limitsOf(widget: WidgetPlacement): List<Float> {
+        if (widget.kind.isNotEmpty()) return listOf(2 * CELL_X, 60 * CELL_X, 2 * CELL_Y, 60 * CELL_Y)
+        val info = runCatching { widgetManager.getAppWidgetInfo(widget.appWidgetId) }.getOrNull()
+            ?: return listOf(widget.widthDp, widget.widthDp, widget.heightDp, widget.heightDp)
+        return widgetLimits(info, density, widget.widthDp to widget.heightDp)
+    }
+
     fun snapWidget(id: Int) {
         if (!settings.gridSnap) return
         val current = widgets.firstOrNull { it.appWidgetId == id } ?: return
@@ -505,13 +512,6 @@ fun NexusLauncherApp(activity: MainActivity) {
         widgets = widgets.map { if (it.appWidgetId == id) it.copy(x = it.x + dx, y = it.y + dy) else it }
     }
 
-    fun limitsOf(widget: WidgetPlacement): List<Float> {
-        if (widget.kind.isNotEmpty()) return listOf(2 * CELL_X, 60 * CELL_X, 2 * CELL_Y, 60 * CELL_Y)
-        val info = runCatching { widgetManager.getAppWidgetInfo(widget.appWidgetId) }.getOrNull()
-            ?: return listOf(widget.widthDp, widget.widthDp, widget.heightDp, widget.heightDp)
-        return widgetLimits(info, density, widget.widthDp to widget.heightDp)
-    }
-
     fun resizeWidget(id: Int, dw: Float, dh: Float) {
         val current = widgets.firstOrNull { it.appWidgetId == id } ?: return
         val limits = limitsOf(current)
@@ -533,24 +533,6 @@ fun NexusLauncherApp(activity: MainActivity) {
         runCatching { widgetHost.deleteAppWidgetId(id) }
         if (selectedWidgetId == id) selectedWidgetId = null
         commitWidgets(widgets.filter { it.appWidgetId != id })
-    }
-
-    fun finishAddWidget(id: Int) {
-        val info = widgetManager.getAppWidgetInfo(id)
-        if (info == null) {
-            runCatching { widgetHost.deleteAppWidgetId(id) }
-            notice = "Не удалось добавить виджет"
-            return
-        }
-        val (defaultW, defaultH) = widgetDefaultSize(info, density)
-        var w = defaultW
-        var h = defaultH
-        if (settings.gridSnap) {
-            val limits = widgetLimits(info, density, defaultW to defaultH)
-            w = snapDim(defaultW, CELL_X, limits[0], limits[1])
-            h = snapDim(defaultH, CELL_Y, limits[2], limits[3])
-        }
-        placeNewWidget(id, "", w, h)
     }
 
     fun placeNewWidget(id: Int, kind: String, w: Float, h: Float) {
@@ -601,6 +583,24 @@ fun NexusLauncherApp(activity: MainActivity) {
             Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS)
         }
         runCatching { activity.startActivity(intent) }.onFailure { notice = "Не нашёл подходящее приложение" }
+    }
+
+    fun finishAddWidget(id: Int) {
+        val info = widgetManager.getAppWidgetInfo(id)
+        if (info == null) {
+            runCatching { widgetHost.deleteAppWidgetId(id) }
+            notice = "Не удалось добавить виджет"
+            return
+        }
+        val (defaultW, defaultH) = widgetDefaultSize(info, density)
+        var w = defaultW
+        var h = defaultH
+        if (settings.gridSnap) {
+            val limits = widgetLimits(info, density, defaultW to defaultH)
+            w = snapDim(defaultW, CELL_X, limits[0], limits[1])
+            h = snapDim(defaultH, CELL_Y, limits[2], limits[3])
+        }
+        placeNewWidget(id, "", w, h)
     }
 
     fun configureOrFinish(id: Int) {
