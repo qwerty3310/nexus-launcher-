@@ -157,14 +157,12 @@ internal fun CanvasLayer(
     onWidgetRemove: (Int) -> Unit,
     onWidgetGestureEnd: (Int) -> Unit,
     now: ZonedDateTime,
-    newYearPreview: Boolean,
     onBuiltinTap: (WidgetPlacement) -> Unit,
     dropHighlight: State<DropTarget?>,
     gridVisible: Boolean,
     onItemTap: (CanvasPlacement, Rect) -> Unit,
     onItemMenu: (CanvasPlacement) -> Unit,
     onItemDragStart: (CanvasPlacement, Offset) -> Unit,
-    onFolderPinchOpen: (CanvasPlacement, Rect) -> Unit,
     onItemDrag: (Offset) -> Unit,
     onItemDragEnd: (Offset) -> Unit,
     onItemDragCancel: () -> Unit,
@@ -188,7 +186,6 @@ internal fun CanvasLayer(
     val cbTap by rememberUpdatedState(onItemTap)
     val cbBuiltinTap by rememberUpdatedState(onBuiltinTap)
     val curFolders by rememberUpdatedState(folders)
-    val cbPinchOpen by rememberUpdatedState(onFolderPinchOpen)
     val cbMenu by rememberUpdatedState(onItemMenu)
     val cbDragStart by rememberUpdatedState(onItemDragStart)
     val cbDrag by rememberUpdatedState(onItemDrag)
@@ -278,11 +275,6 @@ internal fun CanvasLayer(
                     var activeId = down.id
                     var lastPos = down.position
                     var finished = false
-                    var pinchOpened = false
-                    var pinchItem: CanvasHit.Item? = null
-                    var pinchStartX = 0f
-                    var pinchStartY = 0f
-                    var pinchStartZoom = 1f
 
                     while (!finished) {
                         val event: PointerEvent? = if (phase == 0 && !wasMoving) {
@@ -310,19 +302,7 @@ internal fun CanvasLayer(
 
                         val pressed = event.changes.filter { it.pressed }
                         if (pressed.size >= 2) {
-                            if (pinchOpened) {
-                                // The folder is opening: swallow the rest of this pinch.
-                                event.changes.forEach { it.consume() }
-                                continue
-                            }
                             if (event.changes.none { it.isConsumed }) {
-                                if (phase != 2) {
-                                    pinchStartX = camera.x
-                                    pinchStartY = camera.y
-                                    pinchStartZoom = camera.zoom
-                                    val under = hitTest(event.calculateCentroid(useCurrent = true))
-                                    pinchItem = if (under is CanvasHit.Item && under.folder != null) under else null
-                                }
                                 if (phase == 3) pickedKey = null
                                 if (phase == 4) {
                                     pickedKey = null
@@ -344,17 +324,6 @@ internal fun CanvasLayer(
                                     )
                                 }
                                 event.changes.forEach { if (it.positionChanged()) it.consume() }
-                                // Zooming into a folder opens it.
-                                val folderHit = pinchItem
-                                if (folderHit != null) {
-                                    val z = camera.zoom
-                                    val blockPx = folderHit.placement.sizeCells * CELL_X * dens * z
-                                    if (blockPx >= viewport.width * 0.45f || z / pinchStartZoom >= 1.6f || z >= curSettings.maxZoom * 0.98f) {
-                                        pinchOpened = true
-                                        cbPinchOpen(folderHit.placement, itemRect(folderHit.placement))
-                                        camera.animateTo(pinchStartX, pinchStartY, pinchStartZoom, 380)
-                                    }
-                                }
                             }
                             continue
                         }
@@ -586,7 +555,6 @@ internal fun CanvasLayer(
                             viewport = viewport,
                             selected = selectedWidgetId == widget.appWidgetId,
                             now = now,
-                            newYearPreview = newYearPreview,
                             onMove = { dx, dy -> onWidgetMove(widget.appWidgetId, dx, dy) },
                             onResize = { dw, dh -> onWidgetResize(widget.appWidgetId, dw, dh) },
                             onGestureEnd = { onWidgetGestureEnd(widget.appWidgetId) },
@@ -662,6 +630,7 @@ private fun ZoomLabel(camera: CameraController, modifier: Modifier) {
 @Composable
 private fun CanvasAppIcon(app: LauncherApp, v: Float, picked: Boolean) {
     val box = canvasIconBox(v)
+    val badges = LocalBadges.current
     Column(
         Modifier
             .width(canvasCellWidth(v).dp)
@@ -673,7 +642,10 @@ private fun CanvasAppIcon(app: LauncherApp, v: Float, picked: Boolean) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // No glass tile behind the icon: the icon itself fills the space the tile used to take.
-        Box(Modifier.size(box.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(box.dp).notificationBadge(app.packageName in badges.packages, badges.style, (box * 0.26f).dp),
+            contentAlignment = Alignment.Center,
+        ) {
             Image(app.icon, null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         }
         if (canvasLabelVisible(v)) {
@@ -693,6 +665,7 @@ private fun CanvasAppIcon(app: LauncherApp, v: Float, picked: Boolean) {
 @Composable
 private fun CanvasFolderIcon(folder: Folder, apps: List<LauncherApp>, photo: ImageBitmap?, v: Float, picked: Boolean) {
     val box = canvasIconBox(v)
+    val badges = LocalBadges.current
     Column(
         Modifier
             .width(canvasCellWidth(v).dp)
@@ -703,7 +676,12 @@ private fun CanvasFolderIcon(folder: Folder, apps: List<LauncherApp>, photo: Ima
             },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        FolderGlyph(apps, box.dp, photo)
+        FolderGlyph(
+            apps,
+            box.dp,
+            photo,
+            Modifier.notificationBadge(apps.any { it.packageName in badges.packages }, badges.style, (box * 0.3f).dp),
+        )
         if (canvasLabelVisible(v)) {
             Spacer(Modifier.height((4f * v).dp))
             Text(

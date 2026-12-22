@@ -20,7 +20,11 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -133,8 +137,18 @@ private fun NewYearPlaque(year: Int, fontSize: Float, modifier: Modifier = Modif
     }
 }
 
+/** The widgets have no background of their own; a soft shadow keeps the text readable on any wallpaper. */
 @Composable
-internal fun BuiltinWidgetContent(kind: BuiltinKind, now: ZonedDateTime, newYearPreview: Boolean) {
+internal fun BuiltinWidgetContent(kind: BuiltinKind, now: ZonedDateTime) {
+    CompositionLocalProvider(
+        LocalTextStyle provides LocalTextStyle.current.copy(shadow = Shadow(Color.Black.copy(alpha = 0.5f), Offset(0f, 2f), 8f)),
+    ) {
+        BuiltinWidgetBody(kind, now)
+    }
+}
+
+@Composable
+private fun BuiltinWidgetBody(kind: BuiltinKind, now: ZonedDateTime) {
     val context = LocalContext.current
     val is24 = DateFormat.is24HourFormat(context)
     val locale = Locale.getDefault()
@@ -145,7 +159,7 @@ internal fun BuiltinWidgetContent(kind: BuiltinKind, now: ZonedDateTime, newYear
     val monthName = now.month.getDisplayName(TextStyle.FULL_STANDALONE, locale).replaceFirstChar { it.uppercase() }
     val day = now.dayOfMonth
     val zone = zoneLabel(now)
-    val newYear = newYearPreview || isNewYearWindow(now)
+    val newYear = isNewYearWindow(now)
     val yearNumber = if (now.monthValue == 1) now.year else now.year + 1
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -199,18 +213,11 @@ internal fun BuiltinWidgetContent(kind: BuiltinKind, now: ZonedDateTime, newYear
             }
 
             BuiltinKind.CALENDAR -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    Modifier.fillMaxWidth().height((30 * u).dp)
-                        .background(Brush.horizontalGradient(listOf(Cyan.copy(alpha = 0.9f), Color(0xFF7C6CFF).copy(alpha = 0.9f)))),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        if (newYear) "С Новым годом!" else weekday.uppercase(),
-                        color = Night,
-                        fontSize = (12 * u).sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                    )
+                Spacer(Modifier.height((8 * u).dp))
+                if (newYear) {
+                    NewYearPlaque(yearNumber, 10 * u)
+                } else {
+                    Text(weekday.uppercase(), color = Cyan, fontSize = (13 * u).sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
                 Spacer(Modifier.weight(1f))
                 Text(day.toString(), color = GlassText, fontSize = (54 * u).sp, fontWeight = FontWeight.Bold, maxLines = 1)
@@ -254,7 +261,6 @@ internal fun BuiltinWidgetItem(
     viewport: IntSize,
     selected: Boolean,
     now: ZonedDateTime,
-    newYearPreview: Boolean,
     onMove: (Float, Float) -> Unit,
     onResize: (Float, Float) -> Unit,
     onGestureEnd: () -> Unit,
@@ -276,10 +282,9 @@ internal fun BuiltinWidgetItem(
                 translationY = viewport.height / 2f + camera.y + placement.y * density * z -
                     placement.heightDp * density / 2f
             }
-            .liquidGlass(20.dp, 1f, blur = false),
     ) {
         Box(Modifier.fillMaxSize().clip(corner)) {
-            BuiltinWidgetContent(kind, now, newYearPreview)
+            BuiltinWidgetContent(kind, now)
         }
         if (selected) {
             WidgetEditOverlay(
@@ -296,7 +301,7 @@ internal fun BuiltinWidgetItem(
 
 /** Card in the widget picker with a small live preview. */
 @Composable
-internal fun BuiltinCard(kind: BuiltinKind, now: ZonedDateTime, newYearPreview: Boolean, onClick: () -> Unit) {
+internal fun BuiltinCard(kind: BuiltinKind, now: ZonedDateTime, onClick: () -> Unit) {
     Column(
         Modifier.width(150.dp).clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.07f))
             .clickable(onClick = onClick).padding(8.dp),
@@ -316,10 +321,9 @@ internal fun BuiltinCard(kind: BuiltinKind, now: ZonedDateTime, newYearPreview: 
                             scaleX = scale
                             scaleY = scale
                             transformOrigin = TransformOrigin(0f, 0f)
-                        }
-                        .liquidGlass(20.dp, 1f, blur = false),
+                        },
                 ) {
-                    BuiltinWidgetContent(kind, now, newYearPreview)
+                    BuiltinWidgetContent(kind, now)
                 }
             }
         }

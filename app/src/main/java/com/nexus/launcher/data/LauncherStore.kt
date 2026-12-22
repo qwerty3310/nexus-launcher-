@@ -43,6 +43,9 @@ data class FavFolder(val id: String) : FavEntry {
 
 enum class GraphicsMode { MAXIMUM, BALANCED, SAVER }
 
+/** How an app with a current notification is marked: orange outline, orange dot at the top right, or nothing. */
+enum class BadgeStyle { OUTLINE, DOT, OFF }
+
 data class LauncherSettings(
     val keepLastPosition: Boolean = false,
     val minZoom: Float = 0.35f,
@@ -56,6 +59,7 @@ data class LauncherSettings(
     val parallax: Boolean = true,
     val gridSnap: Boolean = true,
     val showGrid: Boolean = true,
+    val badgeStyle: BadgeStyle = BadgeStyle.OUTLINE,
 )
 
 data class SavedCamera(val x: Float, val y: Float, val zoom: Float)
@@ -235,6 +239,9 @@ class LauncherStore(private val context: Context) {
         parallax = prefs.getBoolean(KEY_PARALLAX, true),
         gridSnap = prefs.getBoolean(KEY_GRID_SNAP, true),
         showGrid = prefs.getBoolean(KEY_SHOW_GRID, true),
+        badgeStyle = runCatching {
+            BadgeStyle.valueOf(prefs.getString(KEY_BADGE, BadgeStyle.OUTLINE.name)!!)
+        }.getOrDefault(BadgeStyle.OUTLINE),
     )
 
     fun saveSettings(settings: LauncherSettings) {
@@ -251,6 +258,7 @@ class LauncherStore(private val context: Context) {
             .putBoolean(KEY_PARALLAX, settings.parallax)
             .putBoolean(KEY_GRID_SNAP, settings.gridSnap)
             .putBoolean(KEY_SHOW_GRID, settings.showGrid)
+            .putString(KEY_BADGE, settings.badgeStyle.name)
             .apply()
     }
 
@@ -292,6 +300,7 @@ class LauncherStore(private val context: Context) {
         private const val KEY_PARALLAX = "parallax"
         private const val KEY_GRID_SNAP = "grid_snap"
         private const val KEY_SHOW_GRID = "show_grid"
+        private const val KEY_BADGE = "badge_style"
         private const val KEY_CAMERA_X = "camera_x"
         private const val KEY_CAMERA_Y = "camera_y"
         private const val KEY_CAMERA_ZOOM = "camera_zoom"

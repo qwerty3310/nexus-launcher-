@@ -275,6 +275,7 @@ private fun FolderTile(
     onDragCancel: () -> Unit,
 ) {
     var picked by remember { mutableStateOf(false) }
+    val badges = LocalBadges.current
     DisposableEffect(app.packageName) { onDispose { onTileBounds(app.packageName, null) } }
     Column(
         Modifier
@@ -320,7 +321,12 @@ private fun FolderTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Image(app.icon, app.label, Modifier.size(54.dp), contentScale = ContentScale.Fit)
+        Image(
+            app.icon,
+            app.label,
+            Modifier.size(54.dp).notificationBadge(app.packageName in badges.packages, badges.style, 15.dp),
+            contentScale = ContentScale.Fit,
+        )
         Text(app.label, color = GlassText, fontSize = 11.sp, maxLines = 2, textAlign = TextAlign.Center, lineHeight = 13.sp)
     }
 }

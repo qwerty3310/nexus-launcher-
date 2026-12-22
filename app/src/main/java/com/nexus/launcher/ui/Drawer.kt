@@ -124,6 +124,7 @@ internal fun AppDrawer(
     photos: Map<String, ImageBitmap>,
     hover: HoverTarget?,
     onTileBounds: (String, Rect?) -> Unit,
+    onPanelBounds: (Rect) -> Unit,
     dragPayload: DragPayload?,
     onDragStart: (DragPayload, Offset) -> Unit,
     onDrag: (Offset) -> Unit,
@@ -131,6 +132,7 @@ internal fun AppDrawer(
     onDragCancel: () -> Unit,
 ) {
     val glass = LocalGlass.current
+    val badges = LocalBadges.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val progress by animateFloatAsState(
@@ -194,6 +196,7 @@ internal fun AppDrawer(
                     translationY = (1f - progress) * 140.dp.toPx() + pull.value
                     alpha = progress * fade
                 }
+                .onGloballyPositioned { onPanelBounds(it.boundsInRoot()) }
                 .liquidGlass(32.dp, 1f)
                 .horizontalPageSwipe(
                     onSwipeLeft = { if (mode == DrawerMode.FAVORITES) onModeChange(DrawerMode.ALL_APPS) },
@@ -356,7 +359,12 @@ internal fun AppDrawer(
                                 onDragEnd = onDragEnd,
                                 onDragCancel = onDragCancel,
                             ) {
-                                Image(app.icon, app.label, Modifier.size(48.dp), contentScale = ContentScale.Fit)
+                                Image(
+                                    app.icon,
+                                    app.label,
+                                    Modifier.size(48.dp).notificationBadge(app.packageName in badges.packages, badges.style, 13.dp),
+                                    contentScale = ContentScale.Fit,
+                                )
                             }
                         }
                     }
@@ -421,6 +429,7 @@ private fun FavoritesPage(
     onDragEnd: (Offset) -> Unit,
     onDragCancel: () -> Unit,
 ) {
+    val badges = LocalBadges.current
     if (entries.isEmpty()) {
         Column(
             Modifier.fillMaxSize().padding(24.dp),
@@ -476,7 +485,12 @@ private fun FavoritesPage(
                             onDragEnd = onDragEnd,
                             onDragCancel = onDragCancel,
                         ) {
-                            Image(app.icon, app.label, Modifier.size(48.dp), contentScale = ContentScale.Fit)
+                            Image(
+                                app.icon,
+                                app.label,
+                                Modifier.size(48.dp).notificationBadge(app.packageName in badges.packages, badges.style, 13.dp),
+                                contentScale = ContentScale.Fit,
+                            )
                         }
                     }
                 }
@@ -498,7 +512,12 @@ private fun FavoritesPage(
                             onDragEnd = onDragEnd,
                             onDragCancel = onDragCancel,
                         ) {
-                            FolderGlyph(folder.packages.mapNotNull { appsByPkg[it] }, 48.dp, photos[folder.id])
+                            FolderGlyph(
+                                folder.packages.mapNotNull { appsByPkg[it] },
+                                48.dp,
+                                photos[folder.id],
+                                Modifier.notificationBadge(folder.packages.any { it in badges.packages }, badges.style, 14.dp),
+                            )
                         }
                     }
                 }

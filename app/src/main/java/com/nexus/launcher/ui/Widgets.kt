@@ -350,7 +350,6 @@ internal fun WidgetPickerSheet(
     options: List<WidgetOption>,
     loading: Boolean,
     now: java.time.ZonedDateTime,
-    newYearPreview: Boolean,
     onPick: (WidgetOption) -> Unit,
     onPickBuiltin: (BuiltinKind) -> Unit,
     onDismiss: () -> Unit,
@@ -401,7 +400,7 @@ internal fun WidgetPickerSheet(
                         Text("Виджеты NEXUS", color = GlassText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             items(builtins, key = { it.id }) { kind ->
-                                BuiltinCard(kind, now, newYearPreview) { onPickBuiltin(kind) }
+                                BuiltinCard(kind, now) { onPickBuiltin(kind) }
                             }
                         }
                     }

@@ -76,6 +76,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nexus.launcher.data.BadgeStyle
 import com.nexus.launcher.data.CanvasPlacement
 import com.nexus.launcher.data.Folder
 import com.nexus.launcher.data.GraphicsMode
@@ -533,8 +534,8 @@ internal fun WallpaperSheet(
 internal fun SettingsSheet(
     settings: LauncherSettings,
     usageAccess: Boolean,
-    newYearPreview: Boolean,
-    onNewYearPreviewChange: (Boolean) -> Unit,
+    notificationAccess: Boolean,
+    onOpenNotificationSettings: () -> Unit,
     onSettingsChange: (LauncherSettings) -> Unit,
     onOpenUsageSettings: () -> Unit,
     onResetGlass: () -> Unit,
@@ -614,13 +615,25 @@ internal fun SettingsSheet(
             if (!usageAccess) TextButton(onClick = onOpenUsageSettings) { Text("Открыть", color = Cyan) }
         }
         HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
-        // TEMPORARY: lets you see the New Year plaque without waiting for midnight. Remove before release.
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Проверка: новогодняя плашка", color = GlassText, fontWeight = FontWeight.Medium)
-                Text("Показать поздравление на виджетах. Эта строка исчезнет перед релизом.", color = MutedText, fontSize = 11.sp)
+        Text("Уведомления на ярлыках", color = GlassText, fontWeight = FontWeight.Medium)
+        Text(
+            "Оранжевый знак появляется у приложений, от которых сейчас есть уведомление. Лаунчер узнаёт только название приложения, текст уведомлений он не читает.",
+            color = MutedText,
+            fontSize = 11.sp,
+        )
+        ChipRow(listOf("Обводка", "Точка", "Выкл"), settings.badgeStyle.ordinal) {
+            onSettingsChange(settings.copy(badgeStyle = BadgeStyle.entries[it]))
+        }
+        if (settings.badgeStyle != BadgeStyle.OFF) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (notificationAccess) "Доступ к уведомлениям выдан" else "Нужен доступ к уведомлениям, иначе знаки не появятся",
+                    color = MutedText,
+                    fontSize = 11.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                if (!notificationAccess) TextButton(onClick = onOpenNotificationSettings) { Text("Открыть", color = Cyan) }
             }
-            Switch(newYearPreview, onNewYearPreviewChange)
         }
     }
 }
@@ -644,6 +657,26 @@ internal fun NoticePill(message: String, onDismiss: () -> Unit, modifier: Modifi
         Spacer(Modifier.width(8.dp))
         IconButton(onClick = onDismiss, modifier = Modifier.size(20.dp)) {
             Icon(Icons.Rounded.Close, null, tint = MutedText, modifier = Modifier.size(15.dp))
+        }
+    }
+}
+
+@Composable
+private fun ChipRow(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEachIndexed { index, title ->
+            val on = index == selected
+            Box(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (on) Cyan else Color.White.copy(alpha = 0.10f))
+                    .clickable { onSelect(index) }
+                    .padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(title, color = if (on) Night else GlassText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            }
         }
     }
 }

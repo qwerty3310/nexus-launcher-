@@ -64,9 +64,11 @@ import com.nexus.launcher.data.Layout
 import com.nexus.launcher.data.LauncherApp
 import com.nexus.launcher.data.LauncherSettings
 import com.nexus.launcher.data.LauncherStore
+import com.nexus.launcher.data.NotificationBadges
 import com.nexus.launcher.data.UsageInfo
 import com.nexus.launcher.data.WallpaperCache
 import com.nexus.launcher.data.WidgetPlacement
+import com.nexus.launcher.data.hasNotificationAccess
 import com.nexus.launcher.data.hasUsageAccess
 import com.nexus.launcher.data.importWallpaper
 import com.nexus.launcher.data.loadLauncherApps
@@ -120,11 +122,12 @@ fun NexusLauncherApp(activity: MainActivity) {
     var usage by remember { mutableStateOf<Map<String, UsageInfo>>(emptyMap()) }
     var usageAccess by remember { mutableStateOf(hasUsageAccess(activity)) }
     var usageHint by remember { mutableStateOf(false) }
+    var notificationAccess by remember { mutableStateOf(hasNotificationAccess(activity)) }
     var pendingSort by remember { mutableStateOf<SortMode?>(null) }
 
     val camera = remember { CameraController(scope) }
     val now = rememberNow()
-    var newYearPreview by remember { mutableStateOf(false) }
+    val badgePackages by NotificationBadges.packages
     val light = remember { LightState() }
     val drag = remember { DragState() }
     val backdropLayer = rememberGraphicsLayer()
@@ -143,6 +146,7 @@ fun NexusLauncherApp(activity: MainActivity) {
     var folderVisible by remember { mutableStateOf(false) }
     var folderOrigin by remember { mutableStateOf<Rect?>(null) }
     var folderCardBounds by remember { mutableStateOf(Rect.Zero) }
+    var panelBounds by remember { mutableStateOf(Rect.Zero) }
     var photoFolderId by remember { mutableStateOf<String?>(null) }
     var photoVersion by remember { mutableIntStateOf(0) }
     val folderPhotos = remember { mutableStateMapOf<String, ImageBitmap>() }
@@ -753,6 +757,11 @@ fun NexusLauncherApp(activity: MainActivity) {
             .onFailure { notice = "Не удалось открыть настройки доступа" }
     }
 
+    fun openNotificationSettings() {
+        runCatching { activity.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+            .onFailure { notice = "Не удалось открыть настройки уведомлений" }
+    }
+
     LaunchedEffect(sortMode, usageAccess, drawerOpen) {
         if (drawerOpen && usageAccess && sortMode.needsUsage) {
             usage = withContext(Dispatchers.Default) { loadUsage(activity) }
@@ -781,6 +790,7 @@ fun NexusLauncherApp(activity: MainActivity) {
                 Lifecycle.Event.ON_RESUME -> {
                     if (apps.isEmpty() || appsDirty) refreshApps()
                     usageAccess = hasUsageAccess(activity)
+                    notificationAccess = hasNotificationAccess(activity)
                     if (usageAccess) {
                         pendingSort?.let {
                             sortMode = it
@@ -872,8 +882,14 @@ fun NexusLauncherApp(activity: MainActivity) {
     /** The Favorites tile under the finger while dragging inside the Favorites list. */
     fun favHoverAt(p: Offset, payload: DragPayload?): HoverTarget? {
         if (!drawerOpen || payload == null) return null
-        val selfKey = when (payload) {
-            is DragApp -> if (payload.source == DragSource.PANEL_FAVORITES) "a:${payload.app.packageName}" else return null
+        // Tiles of the Favorites list react to drags that start in the list itself and to apps dragged out of an
+        // open folder (outside the folder window).
+        val selfKey: String = when (payload) {
+            is DragApp -> when (payload.source) {
+                DragSource.PANEL_FAVORITES -> "a:${payload.app.packageName}"
+                DragSource.FOLDER -> if (folderCardBounds.contains(p)) return null else ""
+                else -> return null
+            }
             is DragFolder -> if (payload.source == DragSource.PANEL_FAVORITES) "f:${payload.folder.id}" else return null
         }
         for ((key, rect) in favTileBounds) {
@@ -898,6 +914,15 @@ fun NexusLauncherApp(activity: MainActivity) {
         return null
     }
 
+    /** The app leaves its folder and becomes a normal Favorites entry (before [beforeKey], or at the end). */
+    fun returnToFavorites(pkg: String, beforeKey: String?) {
+        val base = layoutNow().leaveFolder(pkg)
+        val without = base.favorites.filterNot { it is FavApp && it.packageName == pkg }
+        val found = if (beforeKey != null) without.indexOfFirst { it.key == beforeKey } else -1
+        val at = if (found >= 0) found else without.size
+        commitLayout(base.copy(favorites = without.toMutableList().apply { add(at, FavApp(pkg)) }))
+    }
+
     fun handleDrop(payload: DragPayload, p: Offset) {
         val trash = overTrash(p) && payload.canTrash()
 
@@ -905,11 +930,22 @@ fun NexusLauncherApp(activity: MainActivity) {
         val hover = favHoverAt(p, payload)
         if (hover != null && !trash) {
             if (hover.merge && payload is DragApp) {
-                commitLayout(layoutNow().mergeOnFavorites(hover.key, payload.app.packageName, newFolderId(), "Папка", true))
+                val consume = payload.source == DragSource.PANEL_FAVORITES
+                commitLayout(layoutNow().mergeOnFavorites(hover.key, payload.app.packageName, newFolderId(), "Папка", consume))
+            } else if (payload is DragApp && payload.source == DragSource.FOLDER) {
+                returnToFavorites(payload.app.packageName, hover.key)
             } else {
                 val index = favorites.indexOfFirst { it.key == hover.key }
                 if (index >= 0) moveEntry(draggedKey(payload), index)
             }
+            return
+        }
+
+        // An app dragged out of a folder and dropped on the Favorites panel (not on a tile) goes to the end of the list.
+        if (payload is DragApp && payload.source == DragSource.FOLDER && drawerOpen && !trash &&
+            panelBounds.contains(p) && !folderCardBounds.contains(p)
+        ) {
+            returnToFavorites(payload.app.packageName, null)
             return
         }
 
@@ -1207,6 +1243,7 @@ fun NexusLauncherApp(activity: MainActivity) {
             LocalGlass provides glassParams,
             LocalLight provides light,
             LocalBackdrop provides (if (useBackdrop) backdropLayer else null),
+            LocalBadges provides BadgeState(badgePackages, settings.badgeStyle),
         ) {
             TiltEffect(light, enabled = settings.graphicsMode == GraphicsMode.MAXIMUM)
 
@@ -1244,7 +1281,6 @@ fun NexusLauncherApp(activity: MainActivity) {
                             onWidgetRemove = { removeWidget(it) },
                             onWidgetGestureEnd = { snapWidget(it) },
                             now = now,
-                            newYearPreview = newYearPreview,
                             onBuiltinTap = { openBuiltin(it) },
                             dropHighlight = dropCell,
                             gridVisible = drag.payload != null || selectedWidgetId != null,
@@ -1262,7 +1298,6 @@ fun NexusLauncherApp(activity: MainActivity) {
                                 if (folder != null) dragStart(DragFolder(folder, DragSource.CANVAS), p)
                                 else if (app != null) dragStart(DragApp(app, DragSource.CANVAS), p)
                             },
-                            onFolderPinchOpen = { placement, rect -> placement.folderId?.let { openFolder(it, rect) } },
                             onItemDrag = { dragMove(it) },
                             onItemDragEnd = { dragEnd(it) },
                             onItemDragCancel = { dragCancel() },
@@ -1337,6 +1372,7 @@ fun NexusLauncherApp(activity: MainActivity) {
                     photos = folderPhotos,
                     hover = favHover,
                     onTileBounds = { key, rect -> if (rect == null) favTileBounds.remove(key) else favTileBounds[key] = rect },
+                    onPanelBounds = { panelBounds = it },
                     dragPayload = drag.payload,
                     onDragStart = { payload, p -> dragStart(payload, p) },
                     onDrag = { dragMove(it) },
@@ -1430,7 +1466,6 @@ fun NexusLauncherApp(activity: MainActivity) {
                         options = widgetOptions,
                         loading = widgetsLoading,
                         now = now,
-                        newYearPreview = newYearPreview,
                         onPick = { addWidget(it) },
                         onPickBuiltin = { addBuiltinWidget(it) },
                         onDismiss = { widgetPickerOpen = false },
@@ -1463,8 +1498,8 @@ fun NexusLauncherApp(activity: MainActivity) {
                     SettingsSheet(
                         settings = settings,
                         usageAccess = usageAccess,
-                        newYearPreview = newYearPreview,
-                        onNewYearPreviewChange = { newYearPreview = it },
+                        notificationAccess = notificationAccess,
+                        onOpenNotificationSettings = { openNotificationSettings() },
                         onSettingsChange = {
                             settings = it
                             store.saveSettings(it)

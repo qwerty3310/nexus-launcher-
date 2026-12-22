@@ -65,6 +65,7 @@ internal fun DockBar(
     onBounds: (Rect) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val badges = LocalBadges.current
     Row(
         modifier
             .fillMaxWidth()
@@ -112,7 +113,14 @@ internal fun DockBar(
                                 onDragEnd = onDragEnd,
                                 onDragCancel = onDragCancel,
                             ) {
-                                Image(app.icon, app.label, Modifier.size(43.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Fit)
+                                Image(
+                                    app.icon,
+                                    app.label,
+                                    Modifier.size(43.dp)
+                                        .notificationBadge(app.packageName in badges.packages, badges.style, 13.dp)
+                                        .clip(RoundedCornerShape(14.dp)),
+                                    contentScale = ContentScale.Fit,
+                                )
                             }
                         }
                     }
@@ -130,7 +138,12 @@ internal fun DockBar(
                                 onDragEnd = onDragEnd,
                                 onDragCancel = onDragCancel,
                             ) {
-                                FolderGlyph(folder.packages.mapNotNull { appsByPkg[it] }, 43.dp, photos[folder.id])
+                                FolderGlyph(
+                                    folder.packages.mapNotNull { appsByPkg[it] },
+                                    43.dp,
+                                    photos[folder.id],
+                                    Modifier.notificationBadge(folder.packages.any { it in badges.packages }, badges.style, 13.dp),
+                                )
                             }
                         }
                     }
