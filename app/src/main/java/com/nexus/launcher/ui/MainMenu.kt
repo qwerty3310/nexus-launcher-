@@ -185,9 +185,19 @@ private fun RailItem(section: MenuSection, selected: Boolean, onClick: () -> Uni
 // ------------------------------------------------------------------------------------------------ building blocks
 
 @Composable
-private fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+private fun Card(
+    modifier: Modifier = Modifier,
+    tint: Color = Color.White.copy(alpha = 0.07f),
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.07f)).padding(14.dp),
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(tint)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         content = content,
     )
@@ -247,7 +257,7 @@ private fun HomeSection(env: MenuEnv, onSection: (MenuSection) -> Unit, onClose:
         }
     }
     if (!env.guideSeen) {
-        Card(Modifier.background(Cyan.copy(alpha = 0.12f))) {
+        Card(tint = Cyan.copy(alpha = 0.14f)) {
             Heading("Впервые в NEXUS?")
             Body("Короткий гайд расскажет про жесты, папки, размеры ярлыков, сетку и виджеты.")
             PrimaryButton("Открыть гайд", Modifier.fillMaxWidth()) {
@@ -497,7 +507,7 @@ private val Faq = listOf(
 @Composable
 private fun FaqItem(question: String, answer: String) {
     var open by remember { mutableStateOf(false) }
-    Card(Modifier.clickable { open = !open }) {
+    Card(onClick = { open = !open }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(question, color = GlassText, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
             Text(if (open) "−" else "+", color = Cyan, fontSize = 20.sp)
