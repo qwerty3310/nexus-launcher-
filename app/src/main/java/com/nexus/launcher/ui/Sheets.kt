@@ -531,115 +531,7 @@ internal fun WallpaperSheet(
 }
 
 @Composable
-internal fun SettingsSheet(
-    settings: LauncherSettings,
-    usageAccess: Boolean,
-    notificationAccess: Boolean,
-    onOpenNotificationSettings: () -> Unit,
-    onSettingsChange: (LauncherSettings) -> Unit,
-    onOpenUsageSettings: () -> Unit,
-    onResetGlass: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    BottomGlassSheet(title = "Настройки NEXUS", onDismiss = onDismiss) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Запоминать положение камеры", color = GlassText, fontWeight = FontWeight.Medium)
-                Text("Иначе при возвращении домой камера будет в центре", color = MutedText, fontSize = 11.sp)
-            }
-            Switch(settings.keepLastPosition, { onSettingsChange(settings.copy(keepLastPosition = it)) })
-        }
-        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
-        Text("Минимальный масштаб: ${(settings.minZoom * 100).roundToInt()}%", color = GlassText, fontSize = 13.sp)
-        Slider(settings.minZoom, { value -> onSettingsChange(settings.copy(minZoom = value.coerceAtMost(settings.maxZoom - 0.1f))) }, valueRange = 0.2f..1f)
-        Text("Максимальный масштаб: ${(settings.maxZoom * 100).roundToInt()}%", color = GlassText, fontSize = 13.sp)
-        Slider(settings.maxZoom, { value -> onSettingsChange(settings.copy(maxZoom = value.coerceAtLeast(settings.minZoom + 0.1f))) }, valueRange = 1.5f..5f)
-        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Привязка к сетке", color = GlassText, fontWeight = FontWeight.Medium)
-                Text("Ярлыки (от 2×2 до 6×6 ячеек) и виджеты встают в ячейки мелкой сетки", color = MutedText, fontSize = 11.sp)
-            }
-            Switch(settings.gridSnap, { onSettingsChange(settings.copy(gridSnap = it)) })
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Показывать сетку при перемещении", color = GlassText, fontWeight = FontWeight.Medium)
-                Text("Разметка появляется, пока вы двигаете ярлык или виджет", color = MutedText, fontSize = 11.sp)
-            }
-            Switch(settings.showGrid, { onSettingsChange(settings.copy(showGrid = it)) })
-        }
-        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
-        Text("Качество эффектов", color = GlassText, fontWeight = FontWeight.Medium)
-        GraphicsMode.entries.forEach { mode ->
-            val title = when (mode) {
-                GraphicsMode.MAXIMUM -> "Максимальный: размытие, блики, наклон телефона"
-                GraphicsMode.BALANCED -> "Сбалансированный: лёгкое размытие"
-                GraphicsMode.SAVER -> "Энергосбережение: без размытия и анимаций"
-            }
-            Row(
-                Modifier.fillMaxWidth().clickable { onSettingsChange(settings.copy(graphicsMode = mode)) }.padding(vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(title, color = GlassText, modifier = Modifier.weight(1f), fontSize = 13.sp)
-                if (settings.graphicsMode == mode) Text("✓", color = Cyan, fontWeight = FontWeight.Bold)
-            }
-        }
-        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
-        Text("Liquid Glass", color = GlassText, fontWeight = FontWeight.Medium)
-        SettingSlider("Прозрачность стекла", settings.glassOpacity, 0.4f..1.6f) { onSettingsChange(settings.copy(glassOpacity = it)) }
-        SettingSlider("Сила размытия", settings.blurIntensity, 0f..1.6f) { onSettingsChange(settings.copy(blurIntensity = it)) }
-        SettingSlider("Блики", settings.highlightStrength, 0f..1.8f) { onSettingsChange(settings.copy(highlightStrength = it)) }
-        SettingSlider("Скругление углов", settings.cornerScale, 0.4f..1.7f) { onSettingsChange(settings.copy(cornerScale = it)) }
-        SettingSlider("Интенсивность анимаций", settings.animationIntensity, 0f..1.6f) { onSettingsChange(settings.copy(animationIntensity = it)) }
-        TextButton(onClick = onResetGlass) { Text("Сбросить настройки стекла", color = Cyan) }
-        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Параллакс обоев", color = GlassText, fontWeight = FontWeight.Medium)
-                Text("Фон двигается медленнее ярлыков", color = MutedText, fontSize = 11.sp)
-            }
-            Switch(settings.parallax, { onSettingsChange(settings.copy(parallax = it)) })
-        }
-        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Статистика использования", color = GlassText, fontWeight = FontWeight.Medium)
-                Text(
-                    if (usageAccess) "Доступ выдан: доступна сортировка по запуску и частоте"
-                    else "Нужен для сортировки по последнему запуску и частоте. Без доступа эти режимы недоступны.",
-                    color = MutedText,
-                    fontSize = 11.sp,
-                )
-            }
-            if (!usageAccess) TextButton(onClick = onOpenUsageSettings) { Text("Открыть", color = Cyan) }
-        }
-        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
-        Text("Уведомления на ярлыках", color = GlassText, fontWeight = FontWeight.Medium)
-        Text(
-            "Оранжевый знак появляется у приложений, от которых сейчас есть уведомление. Лаунчер узнаёт только название приложения, текст уведомлений он не читает.",
-            color = MutedText,
-            fontSize = 11.sp,
-        )
-        ChipRow(listOf("Обводка", "Точка", "Выкл"), settings.badgeStyle.ordinal) {
-            onSettingsChange(settings.copy(badgeStyle = BadgeStyle.entries[it]))
-        }
-        if (settings.badgeStyle != BadgeStyle.OFF) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (notificationAccess) "Доступ к уведомлениям выдан" else "Нужен доступ к уведомлениям, иначе знаки не появятся",
-                    color = MutedText,
-                    fontSize = 11.sp,
-                    modifier = Modifier.weight(1f),
-                )
-                if (!notificationAccess) TextButton(onClick = onOpenNotificationSettings) { Text("Открыть", color = Cyan) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingSlider(title: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
+internal fun SettingSlider(title: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
     Column {
         Text("$title: ${(value * 100).roundToInt()}%", color = GlassText, fontSize = 13.sp)
         Slider(value.coerceIn(range.start, range.endInclusive), onChange, valueRange = range)
@@ -662,7 +554,7 @@ internal fun NoticePill(message: String, onDismiss: () -> Unit, modifier: Modifi
 }
 
 @Composable
-private fun ChipRow(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+internal fun ChipRow(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEachIndexed { index, title ->
             val on = index == selected

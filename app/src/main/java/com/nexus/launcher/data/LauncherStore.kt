@@ -60,6 +60,8 @@ data class LauncherSettings(
     val gridSnap: Boolean = true,
     val showGrid: Boolean = true,
     val badgeStyle: BadgeStyle = BadgeStyle.OUTLINE,
+    /** false (default): the launcher stays upright. true: it follows the phone's auto-rotate. */
+    val allowRotation: Boolean = false,
 )
 
 data class SavedCamera(val x: Float, val y: Float, val zoom: Float)
@@ -242,6 +244,7 @@ class LauncherStore(private val context: Context) {
         badgeStyle = runCatching {
             BadgeStyle.valueOf(prefs.getString(KEY_BADGE, BadgeStyle.OUTLINE.name)!!)
         }.getOrDefault(BadgeStyle.OUTLINE),
+        allowRotation = prefs.getBoolean(KEY_ROTATION, false),
     )
 
     fun saveSettings(settings: LauncherSettings) {
@@ -259,6 +262,7 @@ class LauncherStore(private val context: Context) {
             .putBoolean(KEY_GRID_SNAP, settings.gridSnap)
             .putBoolean(KEY_SHOW_GRID, settings.showGrid)
             .putString(KEY_BADGE, settings.badgeStyle.name)
+            .putBoolean(KEY_ROTATION, settings.allowRotation)
             .apply()
     }
 
@@ -272,6 +276,102 @@ class LauncherStore(private val context: Context) {
 
     fun saveCamera(x: Float, y: Float, zoom: Float) {
         prefs.edit().putFloat(KEY_CAMERA_X, x).putFloat(KEY_CAMERA_Y, y).putFloat(KEY_CAMERA_ZOOM, zoom).apply()
+    }
+
+    fun isGuideSeen(): Boolean = prefs.getBoolean(KEY_GUIDE_SEEN, false)
+
+    fun setGuideSeen(seen: Boolean) {
+        prefs.edit().putBoolean(KEY_GUIDE_SEEN, seen).apply()
+    }
+
+    // ---- Backup -------------------------------------------------------------------------------------
+
+    private fun settingsToJson(s: LauncherSettings) = JSONObject().apply {
+        put("keepLastPosition", s.keepLastPosition)
+        put("minZoom", s.minZoom.toDouble())
+        put("maxZoom", s.maxZoom.toDouble())
+        put("graphicsMode", s.graphicsMode.name)
+        put("glassOpacity", s.glassOpacity.toDouble())
+        put("blurIntensity", s.blurIntensity.toDouble())
+        put("highlightStrength", s.highlightStrength.toDouble())
+        put("cornerScale", s.cornerScale.toDouble())
+        put("animationIntensity", s.animationIntensity.toDouble())
+        put("parallax", s.parallax)
+        put("gridSnap", s.gridSnap)
+        put("showGrid", s.showGrid)
+        put("badgeStyle", s.badgeStyle.name)
+        put("allowRotation", s.allowRotation)
+    }
+
+    private fun settingsFromJson(o: JSONObject, base: LauncherSettings) = base.copy(
+        keepLastPosition = o.optBoolean("keepLastPosition", base.keepLastPosition),
+        minZoom = o.optDouble("minZoom", base.minZoom.toDouble()).toFloat().coerceIn(0.2f, 1f),
+        maxZoom = o.optDouble("maxZoom", base.maxZoom.toDouble()).toFloat().coerceIn(1.5f, 5f),
+        graphicsMode = runCatching { GraphicsMode.valueOf(o.getString("graphicsMode")) }.getOrDefault(base.graphicsMode),
+        glassOpacity = o.optDouble("glassOpacity", base.glassOpacity.toDouble()).toFloat().coerceIn(0.4f, 1.6f),
+        blurIntensity = o.optDouble("blurIntensity", base.blurIntensity.toDouble()).toFloat().coerceIn(0f, 1.6f),
+        highlightStrength = o.optDouble("highlightStrength", base.highlightStrength.toDouble()).toFloat().coerceIn(0f, 1.8f),
+        cornerScale = o.optDouble("cornerScale", base.cornerScale.toDouble()).toFloat().coerceIn(0.4f, 1.7f),
+        animationIntensity = o.optDouble("animationIntensity", base.animationIntensity.toDouble()).toFloat().coerceIn(0f, 1.6f),
+        parallax = o.optBoolean("parallax", base.parallax),
+        gridSnap = o.optBoolean("gridSnap", base.gridSnap),
+        showGrid = o.optBoolean("showGrid", base.showGrid),
+        badgeStyle = runCatching { BadgeStyle.valueOf(o.getString("badgeStyle")) }.getOrDefault(base.badgeStyle),
+        allowRotation = o.optBoolean("allowRotation", base.allowRotation),
+    )
+
+    /** Layout, folders, NEXUS widgets and settings as one JSON document (widgets of other apps are not included). */
+    fun exportLayoutJson(): String {
+        saveFolders(loadFolders())
+        val builtin = JSONArray()
+        val all = JSONArray(prefs.getString(KEY_WIDGETS, "[]"))
+        for (i in 0 until all.length()) {
+            val item = all.getJSONObject(i)
+            if (item.optString("k", "").isNotEmpty()) builtin.put(item)
+        }
+        return JSONObject().apply {
+            put("app", "nexus-launcher")
+            put("version", 1)
+            put("favorites", JSONArray(prefs.getString(KEY_FAVORITES, "[]")))
+            put("folders", JSONArray(prefs.getString(KEY_FOLDERS, "[]")))
+            put("placements", JSONArray(prefs.getString(KEY_PLACEMENTS, "[]")))
+            put("widgets", builtin)
+            put("settings", settingsToJson(loadSettings()))
+        }.toString()
+    }
+
+    /** Replaces the layout with the one from a backup. Widgets of other apps on this phone are kept. */
+    fun importLayoutJson(text: String): Boolean = try {
+        val root = JSONObject(text)
+        if (root.optString("app") != "nexus-launcher") {
+            false
+        } else {
+            val favorites = root.getJSONArray("favorites")
+            val folders = root.getJSONArray("folders")
+            val placements = root.getJSONArray("placements")
+            val widgets = JSONArray()
+            val current = JSONArray(prefs.getString(KEY_WIDGETS, "[]"))
+            for (i in 0 until current.length()) {
+                val item = current.getJSONObject(i)
+                if (item.optString("k", "").isEmpty()) widgets.put(item)
+            }
+            val saved = root.getJSONArray("widgets")
+            for (i in 0 until saved.length()) {
+                val item = saved.getJSONObject(i)
+                if (item.optString("k", "").isNotEmpty()) widgets.put(item)
+            }
+            val settings = settingsFromJson(root.getJSONObject("settings"), loadSettings())
+            prefs.edit()
+                .putString(KEY_FAVORITES, favorites.toString())
+                .putString(KEY_FOLDERS, folders.toString())
+                .putString(KEY_PLACEMENTS, placements.toString())
+                .putString(KEY_WIDGETS, widgets.toString())
+                .apply()
+            saveSettings(settings)
+            true
+        }
+    } catch (_: Exception) {
+        false
     }
 
     fun wallpaperFile(): File = File(context.filesDir, "wallpaper.jpg")
@@ -301,6 +401,8 @@ class LauncherStore(private val context: Context) {
         private const val KEY_GRID_SNAP = "grid_snap"
         private const val KEY_SHOW_GRID = "show_grid"
         private const val KEY_BADGE = "badge_style"
+        private const val KEY_ROTATION = "allow_rotation"
+        private const val KEY_GUIDE_SEEN = "guide_seen"
         private const val KEY_CAMERA_X = "camera_x"
         private const val KEY_CAMERA_Y = "camera_y"
         private const val KEY_CAMERA_ZOOM = "camera_zoom"

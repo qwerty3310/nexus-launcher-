@@ -24,8 +24,8 @@ android {
         applicationId = "com.nexus.launcher"
         minSdk = 29
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.3.1-alpha"
+        versionCode = 5
+        versionName = "0.4.0-alpha"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

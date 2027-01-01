@@ -511,14 +511,6 @@ internal fun CanvasLayer(
             }
         }
 
-        Column(
-            modifier = Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 72.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Text("NEXUS", color = Color.White.copy(alpha = 0.88f), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-            Text("INFINITE SPACE", color = MutedText.copy(alpha = 0.70f), fontSize = 9.sp, letterSpacing = 2.sp)
-        }
-
         widgets.forEach { widget ->
             key(widget.appWidgetId) {
                 val info = remember(widget.appWidgetId) {
@@ -623,7 +615,6 @@ internal fun CanvasLayer(
 private fun ZoomLabel(camera: CameraController, modifier: Modifier) {
     Column(modifier, horizontalAlignment = Alignment.End) {
         Text("${(camera.zoom * 100).roundToInt()}%", color = MutedText, fontSize = 11.sp)
-        Text("Сведите два пальца для обзора", color = MutedText.copy(alpha = 0.65f), fontSize = 9.sp)
     }
 }
 

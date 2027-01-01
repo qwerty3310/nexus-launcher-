@@ -1,10 +1,12 @@
-# NEXUS Launcher — alpha 0.3.1
+# NEXUS Launcher — alpha 0.4.0
 
 NEXUS is an Android home-screen launcher built around an infinite, pannable desktop and a Liquid Glass-inspired interface.
 Tested build target: Infinix GT 30 Pro (Android 15, XOS), minSdk 29.
 
 ## What works
 
+- **Main menu** (opens when you tap the NEXUS icon; the Home button goes straight to the desktop when NEXUS is the default launcher). Sections on the left panel: Home, Settings, Look, Access, Backup, Guide, Help, About. Backup writes the layout, folders (with photos), NEXUS widgets, wallpaper and settings into one .zip and restores them (widgets of other apps are not included).
+- **Screen rotation** is off by default (always upright); it can be switched on in Settings.
 - **Infinite canvas**: one-finger pan with inertia, two-finger pinch zoom, double-tap on empty space returns to the centre.
 - **Desktop grid**: a fine grid where a normal shortcut covers 4×4 cells (the shortcut size did not change) and can be shrunk to 3×3 or 2×2 from its menu. Shortcuts snap to the grid and may overlap; the one you moved last is on top. Widgets align to the same cells and resize in whole cells. The grid is only shown while something is being moved, and the target block is highlighted. Snapping and the grid can be switched off in settings; *Edit menu → Snap icons to grid* tidies everything and removes overlaps.
 - **Dock = Favorites**: six slots, empty on the first start. The first six entries of the Favorites list are the Dock. Apps installed later are added automatically (Dock first, then the list).

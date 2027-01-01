@@ -1,6 +1,7 @@
 package com.nexus.launcher.ui
 
 import android.app.Activity
+import android.app.role.RoleManager
 import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.ClipData
@@ -12,7 +13,11 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -53,6 +58,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.nexus.launcher.MainActivity
+import com.nexus.launcher.orientationFor
 import com.nexus.launcher.data.AppRepository
 import com.nexus.launcher.data.CanvasPlacement
 import com.nexus.launcher.data.FavApp
@@ -78,6 +84,8 @@ import com.nexus.launcher.data.addAppToFolder
 import com.nexus.launcher.data.createFolder
 import com.nexus.launcher.data.dissolve
 import com.nexus.launcher.data.importSquarePhoto
+import com.nexus.launcher.data.readBackup
+import com.nexus.launcher.data.writeBackup
 import com.nexus.launcher.data.leaveFolder
 import com.nexus.launcher.data.mergeOnCanvas
 import com.nexus.launcher.data.mergeOnFavorites
@@ -156,7 +164,10 @@ fun NexusLauncherApp(activity: MainActivity) {
     var folderChooserFor by remember { mutableStateOf<String?>(null) }
     var editSheetOpen by remember { mutableStateOf(false) }
     var editAnchor by remember { mutableStateOf(Offset.Zero) }
-    var settingsOpen by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(activity.startedFromIcon) }
+    var menuSection by remember { mutableStateOf(MenuSection.HOME) }
+    var isDefault by remember { mutableStateOf(isDefaultLauncher(activity)) }
+    var guideSeen by remember { mutableStateOf(store.isGuideSeen()) }
     var widgetPickerOpen by remember { mutableStateOf(false) }
     var widgetsLoading by remember { mutableStateOf(false) }
     var widgetOptions by remember { mutableStateOf<List<WidgetOption>>(emptyList()) }
@@ -791,6 +802,7 @@ fun NexusLauncherApp(activity: MainActivity) {
                     if (apps.isEmpty() || appsDirty) refreshApps()
                     usageAccess = hasUsageAccess(activity)
                     notificationAccess = hasNotificationAccess(activity)
+                    isDefault = isDefaultLauncher(activity)
                     if (usageAccess) {
                         pendingSort?.let {
                             sortMode = it
@@ -814,6 +826,128 @@ fun NexusLauncherApp(activity: MainActivity) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    // The NEXUS icon opens the menu, the Home button opens the desktop.
+    LaunchedEffect(activity.menuSignal) {
+        if (activity.menuSignal > 0) {
+            menuSection = MenuSection.HOME
+            menuOpen = true
+        }
+    }
+
+    LaunchedEffect(settings.allowRotation) {
+        activity.requestedOrientation = orientationFor(settings.allowRotation)
+    }
+
+    val roleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        isDefault = isDefaultLauncher(activity)
+    }
+
+    fun makeDefault() {
+        try {
+            val roles = activity.getSystemService(RoleManager::class.java)
+            if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME) && !roles.isRoleHeld(RoleManager.ROLE_HOME)) {
+                roleLauncher.launch(roles.createRequestRoleIntent(RoleManager.ROLE_HOME))
+            } else {
+                activity.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+            }
+        } catch (_: Exception) {
+            runCatching { activity.startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
+                .onFailure { notice = "Не удалось открыть настройки основного лаунчера" }
+        }
+    }
+
+    fun openOwnAppInfo() {
+        runCatching {
+            activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}")))
+        }.onFailure { notice = "Не удалось открыть сведения о приложении" }
+    }
+
+    fun openUrl(url: String) {
+        runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            .onFailure { notice = "Не нашёл приложение для открытия ссылки" }
+    }
+
+    /** After a backup was restored: read everything back from storage. */
+    fun reloadFromStore() {
+        favorites = store.loadFavorites()
+        folders = store.loadFolders()
+        placements = store.loadPlacements()
+        widgets = store.loadWidgets()
+        settings = store.loadSettings()
+        folderPhotos.clear()
+        photoVersion += 1
+        wallpaperVersion += 1
+        store.saveWallpaperVersion(wallpaperVersion)
+        commitLayout(layoutNow())
+    }
+
+    val backupExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? ->
+        if (uri != null) {
+            store.saveWidgets(widgets)
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    try {
+                        activity.contentResolver.openOutputStream(uri)?.use { writeBackup(store, it) } != null
+                    } catch (_: Exception) {
+                        false
+                    }
+                }
+                notice = if (ok) "Копия сохранена" else "Не удалось сохранить копию"
+            }
+        }
+    }
+
+    val backupImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    try {
+                        activity.contentResolver.openInputStream(uri)?.use { readBackup(store, it) } ?: false
+                    } catch (_: Exception) {
+                        false
+                    }
+                }
+                if (ok) {
+                    reloadFromStore()
+                    notice = "Копия восстановлена"
+                } else {
+                    notice = "Не удалось прочитать копию"
+                }
+            }
+        }
+    }
+
+    val packageInfo = remember { runCatching { activity.packageManager.getPackageInfo(activity.packageName, 0) }.getOrNull() }
+    val versionName = packageInfo?.versionName ?: "?"
+    val versionCode = packageInfo?.longVersionCode ?: 0L
+
+    fun buildReport(): String = buildString {
+        fun yn(value: Boolean) = if (value) "да" else "нет"
+        appendLine("NEXUS Launcher $versionName ($versionCode)")
+        appendLine("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+        appendLine("Устройство: ${Build.MANUFACTURER} ${Build.MODEL}")
+        appendLine("Основной лаунчер: ${yn(isDefault)}")
+        appendLine("Доступ к уведомлениям: ${yn(notificationAccess)}; к статистике: ${yn(usageAccess)}")
+        appendLine("Эффекты: ${settings.graphicsMode}; сетка: ${yn(settings.gridSnap)}; поворот: ${yn(settings.allowRotation)}")
+        append("Приложений: ${apps.size}; папок: ${folders.size}; ярлыков на столе: ${placements.size}; виджетов: ${widgets.size}")
+    }
+
+    fun shareReport() {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "NEXUS Launcher: сообщение о проблеме")
+            putExtra(Intent.EXTRA_TEXT, buildReport())
+        }
+        runCatching { activity.startActivity(Intent.createChooser(send, "Отправить")) }
+            .onFailure { notice = "Не удалось открыть отправку" }
+    }
+
+    fun copyReport() {
+        val clipboard = activity.getSystemService(android.content.ClipboardManager::class.java)
+        clipboard?.setPrimaryClip(ClipData.newPlainText("NEXUS", buildReport()))
+        notice = "Скопировано"
+    }
+
     LaunchedEffect(activity.homeSignal) {
         if (activity.homeSignal > 0) {
             drawerOpen = false
@@ -824,7 +958,7 @@ fun NexusLauncherApp(activity: MainActivity) {
             folderEditor = null
             folderChooserFor = null
             editSheetOpen = false
-            settingsOpen = false
+            menuOpen = false
             widgetPickerOpen = false
             wallpaperSheetOpen = false
             appPickerOpen = false
@@ -1431,7 +1565,8 @@ fun NexusLauncherApp(activity: MainActivity) {
                         },
                         onSettings = {
                             editSheetOpen = false
-                            settingsOpen = true
+                            menuSection = MenuSection.SETTINGS
+                            menuOpen = true
                         },
                         onOverview = {
                             editSheetOpen = false
@@ -1491,31 +1626,6 @@ fun NexusLauncherApp(activity: MainActivity) {
                             store.saveWallpaperVersion(wallpaperVersion)
                         },
                         onDismiss = { wallpaperSheetOpen = false },
-                    )
-                }
-
-                if (settingsOpen) {
-                    SettingsSheet(
-                        settings = settings,
-                        usageAccess = usageAccess,
-                        notificationAccess = notificationAccess,
-                        onOpenNotificationSettings = { openNotificationSettings() },
-                        onSettingsChange = {
-                            settings = it
-                            store.saveSettings(it)
-                        },
-                        onOpenUsageSettings = { openUsageSettings() },
-                        onResetGlass = {
-                            settings = settings.copy(
-                                glassOpacity = 1f,
-                                blurIntensity = 1f,
-                                highlightStrength = 1f,
-                                cornerScale = 1f,
-                                animationIntensity = 1f,
-                            )
-                            store.saveSettings(settings)
-                        },
-                        onDismiss = { settingsOpen = false },
                     )
                 }
 
@@ -1697,6 +1807,66 @@ fun NexusLauncherApp(activity: MainActivity) {
                     )
                 }
 
+                AnimatedVisibility(
+                    visible = menuOpen,
+                    enter = fadeIn(tween(220)),
+                    exit = fadeOut(tween(160)),
+                ) {
+                    MainMenu(
+                        env = MenuEnv(
+                            settings = settings,
+                            onSettingsChange = {
+                                settings = it
+                                store.saveSettings(it)
+                            },
+                            isDefault = isDefault,
+                            onMakeDefault = { makeDefault() },
+                            notificationAccess = notificationAccess,
+                            usageAccess = usageAccess,
+                            onOpenNotificationSettings = { openNotificationSettings() },
+                            onOpenUsageSettings = { openUsageSettings() },
+                            onOpenAppInfo = { openOwnAppInfo() },
+                            hasWallpaper = wallpaper != null,
+                            onPickWallpaper = { wallpaperPicker.launch("image/*") },
+                            onResetWallpaper = {
+                                store.wallpaperFile().delete()
+                                wallpaperVersion += 1
+                                store.saveWallpaperVersion(wallpaperVersion)
+                            },
+                            onResetGlass = {
+                                settings = settings.copy(
+                                    glassOpacity = 1f,
+                                    blurIntensity = 1f,
+                                    highlightStrength = 1f,
+                                    cornerScale = 1f,
+                                    animationIntensity = 1f,
+                                )
+                                store.saveSettings(settings)
+                            },
+                            onExportBackup = { backupExporter.launch("nexus-backup.zip") },
+                            onImportBackup = { backupImporter.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                            onOpenDrawer = {
+                                drawerMode = DrawerMode.FAVORITES
+                                drawerOpen = true
+                            },
+                            guideSeen = guideSeen,
+                            onGuideOpened = {
+                                guideSeen = true
+                                store.setGuideSeen(true)
+                            },
+                            versionName = versionName,
+                            versionCode = versionCode,
+                            report = if (menuOpen) buildReport() else "",
+                            onShareReport = { shareReport() },
+                            onCopyReport = { copyReport() },
+                            onOpenUrl = { openUrl(it) },
+                        ),
+                        section = menuSection,
+                        onSection = { menuSection = it },
+                        onClose = { menuOpen = false },
+                    )
+                }
+
                 DragGhost(drag, appByPackage, folderPhotos)
 
                 notice?.let { message ->
@@ -1709,4 +1879,11 @@ fun NexusLauncherApp(activity: MainActivity) {
             }
         }
     }
+}
+
+/** True when NEXUS is the phone's current default Home app. */
+private fun isDefaultLauncher(context: Context): Boolean {
+    val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+    val resolved = context.packageManager.resolveActivity(intent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+    return resolved?.activityInfo?.packageName == context.packageName
 }

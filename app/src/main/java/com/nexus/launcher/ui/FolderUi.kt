@@ -52,6 +52,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -98,8 +99,6 @@ internal fun FolderGlyph(apps: List<LauncherApp>, size: Dp, photo: ImageBitmap? 
     }
 }
 
-private val FolderTileHeight = 94.dp
-private val FolderGridHeight = FolderTileHeight * 3 + 16.dp
 
 /**
  * The open folder: a glass card with a 3x3 grid. More than nine apps either scroll or form pages.
@@ -127,6 +126,9 @@ internal fun FolderPopup(
     onDragCancel: () -> Unit,
 ) {
     val glass = LocalGlass.current
+    // The grid shrinks a little on short screens (for example when the phone is turned sideways).
+    val tileHeight = ((LocalConfiguration.current.screenHeightDp - 170f) / 3.2f).coerceIn(62f, 94f).dp
+    val gridHeight = tileHeight * 3 + 16.dp
     var entered by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { entered = true }
     val progress by animateFloatAsState(
@@ -186,7 +188,7 @@ internal fun FolderPopup(
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(3),
                     state = gridState,
-                    modifier = Modifier.fillMaxWidth().height(FolderGridHeight),
+                    modifier = Modifier.fillMaxWidth().height(gridHeight),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -194,6 +196,7 @@ internal fun FolderPopup(
                         FolderTile(
                             app = app,
                             folderId = folder.id,
+                            tileHeight = tileHeight,
                             dimmed = (dragPayload as? DragApp)?.let { it.source == DragSource.FOLDER && it.app.packageName == app.packageName } == true,
                             hovered = hoverPackage == app.packageName,
                             scrolling = { gridState.isScrollInProgress },
@@ -208,7 +211,7 @@ internal fun FolderPopup(
                     }
                 }
             } else {
-                HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth().height(FolderGridHeight)) { page ->
+                HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth().height(gridHeight)) { page ->
                     val pageApps = pages.getOrNull(page) ?: emptyList()
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (row in 0 until 3) {
@@ -220,6 +223,7 @@ internal fun FolderPopup(
                                             FolderTile(
                                                 app = app,
                                                 folderId = folder.id,
+                                                tileHeight = tileHeight,
                                                 dimmed = (dragPayload as? DragApp)?.let { it.source == DragSource.FOLDER && it.app.packageName == app.packageName } == true,
                                                 hovered = hoverPackage == app.packageName,
                                                 scrolling = { pagerState.isScrollInProgress },
@@ -263,6 +267,7 @@ internal fun FolderPopup(
 private fun FolderTile(
     app: LauncherApp,
     folderId: String,
+    tileHeight: Dp,
     dimmed: Boolean,
     hovered: Boolean,
     scrolling: () -> Boolean,
@@ -280,7 +285,7 @@ private fun FolderTile(
     Column(
         Modifier
             .fillMaxWidth()
-            .height(FolderTileHeight)
+            .height(tileHeight)
             .graphicsLayer {
                 val s = if (picked) 1.08f else 1f
                 scaleX = s
@@ -324,7 +329,8 @@ private fun FolderTile(
         Image(
             app.icon,
             app.label,
-            Modifier.size(54.dp).notificationBadge(app.packageName in badges.packages, badges.style, 15.dp),
+            Modifier.size((tileHeight.value * 0.57f).coerceAtMost(54f).dp)
+                .notificationBadge(app.packageName in badges.packages, badges.style, 15.dp),
             contentScale = ContentScale.Fit,
         )
         Text(app.label, color = GlassText, fontSize = 11.sp, maxLines = 2, textAlign = TextAlign.Center, lineHeight = 13.sp)
